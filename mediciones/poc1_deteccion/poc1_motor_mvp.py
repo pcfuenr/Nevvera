@@ -9,7 +9,7 @@ Qué se mide, con los parámetros de la presentación (medias horarias, k 0,5, h
   3. Corte de energía de 2h a 5h y puerta abierta de 15 a 45min: retraso de la alerta por excursión (5°C por 15min).
 Después de cada alarma la suma se reinicia, igual que cuando el encargado confirma una deriva.
 
-Uso: python poc1_motor_mvp.py 400 12 resultados_poc1_motor_mvp
+Uso (desde mediciones/poc1_deteccion): python poc1_motor_mvp.py 400 12 resultados_poc1_motor_mvp
      (400 semillas, 12 procesos). Necesita numpy.
 """
 import json
@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mvp"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "servidor"))
 import generador_refrigerador as g                                    # noqa: E402
 from nevvera import deteccion                                         # noqa: E402
 

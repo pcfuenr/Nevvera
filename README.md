@@ -1,2 +1,34 @@
 # Nevvera
-Proyecto de sistema de monitoreo de congeladores
+
+Monitoreo de la cadena de frío para pymes de alimentos: los nodos ESP32 envían la temperatura, el servidor detecta excursiones, deriva (CUSUM) y silencio, avisa por WhatsApp y correo, y el encargado confirma desde una PWA. Todo queda en una bitácora encadenada con SHA-256.
+
+Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
+
+## Estructura
+
+| Carpeta | Contenido |
+|---|---|
+| `servidor/` | API FastAPI + PostgreSQL, motor CUSUM, vigilante, alertas, PWA (`nevvera/static`) y pruebas (`tests/`). Incluye `Dockerfile` y `docker-compose.yml`. |
+| `firmware/` | Firmware del nodo ESP32 + DS18B20 (buffer circular de 24 h y alarma local) y sus pruebas en el PC. |
+| `simulador/` | Simulador de los nodos de un local (escenarios normal, deriva, excursión, silencio y corte). Datos simulados. |
+| `mediciones/carga/` | Prueba de carga a escala de 120 nodos y sus resultados (requisitos 1 y 2). |
+| `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
+
+## Cómo correrlo
+
+```bash
+# Servidor + PostgreSQL
+cd servidor && docker compose up --build        # http://localhost:8000
+
+# Pruebas del servidor (con cobertura)
+cd servidor && pip install -r requirements-dev.txt && pytest --cov=nevvera
+
+# Simulador (desde la raíz del repo, con el servidor arriba)
+python simulador/simulador_nodos.py --escenario excursion --vivo
+
+# Prueba de carga (desde la raíz del repo)
+python mediciones/carga/prueba_carga.py --db sqlite
+
+# Pruebas del firmware en el PC
+cd firmware && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
+```

@@ -12,7 +12,7 @@ Escenarios:
   silencio   el nodo de la vitrina de pescados deja de enviar hace 6min
   corte      todos los nodos pierden internet 4h y envían lo guardado de golpe al reconectar
 
-Ejemplo: python simulador/simulador_nodos.py --escenario excursion --vivo
+Ejemplo (desde la raíz del repo): python simulador/simulador_nodos.py --escenario excursion --vivo
 Solo usa la biblioteca estándar de Python.
 """
 import argparse

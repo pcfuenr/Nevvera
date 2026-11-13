@@ -11,7 +11,7 @@ Método: levanta uvicorn con 1 proceso, siembra la base con 120 nodos, y manda l
 desde esta misma máquina (sin red entre medio, así que mide el software y la base de datos, no internet).
 Los datos de temperatura son sintéticos.
 
-Uso: python medicion/prueba_carga.py [--db sqlite|postgres] [--url-postgres URL] [--concurrencia 16]
+Uso (desde la raíz del repo): python mediciones/carga/prueba_carga.py [--db sqlite|postgres] [--url-postgres URL] [--concurrencia 16]
 """
 import argparse
 import json
@@ -26,7 +26,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
-RAIZ = os.path.dirname(AQUI)
+RAIZ = os.path.abspath(os.path.join(AQUI, "..", "..", "servidor"))   # carpeta del paquete nevvera
 sys.path.insert(0, RAIZ)
 
 from sqlalchemy import create_engine, func, select                  # noqa: E402

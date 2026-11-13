@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Datos locales del MVP
+*.db
+outbox*.jsonl
+
+# Firmware: credenciales reales y binarios de prueba
+firmware/config.h
+firmware/test_firmware
+firmware/test_firmware.exe
+
+# Entorno
+.env
+.vscode/
+.idea/
