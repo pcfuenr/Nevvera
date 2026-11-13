@@ -1,0 +1,208 @@
+"""Pruebas de las alertas: excursión, silencio, deriva, escalamiento, confirmación y canales."""
+import random
+
+from sqlalchemy import select
+
+from nevvera.modelos import Alerta, Evento, Notificacion
+from tests.conftest import Entorno, T0
+
+
+def crear_excursion(env, equipo=3):
+    """Deja una alerta de excursión abierta y el reloj en el momento en que se creó."""
+    env.enviar(equipo, T0 - 3600, T0 - 30, lambda ts: 3.2)
+    env.t = T0 + 16 * 60
+    r = env.enviar(equipo, T0, T0 + 16 * 60, lambda ts: 7.0)
+    assert len(r["alertas_nuevas"]) == 1
+    return r["alertas_nuevas"][0]
+
+
+def tick(env):
+    return env.c.post("/api/dev/tick", json={}).json()
+
+
+def test_excursion_alerta_recien_a_los_15min(env):
+    env.enviar(3, T0 - 3600, T0 - 30, lambda ts: 3.2)
+    env.t = T0 + 14 * 60
+    assert env.enviar(3, T0, T0 + 14 * 60, lambda ts: 7.0)["alertas_nuevas"] == []
+    env.t = T0 + 16 * 60
+    r = env.enviar(3, T0 + 14 * 60 + 30, T0 + 16 * 60, lambda ts: 7.0)
+    assert len(r["alertas_nuevas"]) == 1
+    a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
+    assert a["tipo"] == "excursion" and a["estado"] == "abierta" and "16min" in a["mensaje"]
+
+
+def test_aviso_por_dos_canales_al_encargado_del_turno(env):
+    crear_excursion(env)
+    msgs = env.outbox()
+    assert {m["canal"] for m in msgs} == {"correo", "whatsapp"}
+    assert all(m["texto"].startswith("ALERTA CRÍTICA") for m in msgs)
+    assert len({m["destino"] for m in msgs if m["canal"] == "whatsapp"}) == 1
+    with env.db() as db:
+        notis = db.scalars(select(Notificacion)).all()
+        assert len(notis) == 2 and all(n.estado == "ok" for n in notis)
+
+
+def test_sin_consentimiento_solo_llega_el_correo(env):
+    assert env.c.post("/api/consentimiento", json={"whatsapp": False}, headers=env.usuario()).status_code == 200
+    crear_excursion(env)
+    assert {m["canal"] for m in env.outbox()} == {"correo"}
+
+
+def test_una_sola_alerta_por_episodio(env):
+    aid = crear_excursion(env)
+    env.t = T0 + 40 * 60
+    assert env.enviar(3, T0 + 16 * 60 + 30, T0 + 40 * 60, lambda ts: 7.5)["alertas_nuevas"] == []
+    env.c.post(f"/api/alertas/{aid}/abrir", headers=env.usuario())
+    env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),
+               json={"causa": "Puerta mal cerrada", "acciones": ["Cerré la puerta"]})
+    env.t = T0 + 60 * 60
+    assert env.enviar(3, T0 + 40 * 60 + 30, T0 + 60 * 60, lambda ts: 7.5)["alertas_nuevas"] == []
+
+
+def test_si_los_canales_fallan_la_alerta_igual_se_crea_y_se_registra(tmp_path):
+    env = Entorno(tmp_path, outbox="/no_existe/outbox.jsonl")
+    crear_excursion(env)
+    with env.db() as db:
+        assert all(n.estado == "error" for n in db.scalars(select(Notificacion)))
+        assert any("Falló el envío" in e.texto for e in db.scalars(select(Evento)))
+    assert env.estado()["alertas_abiertas"][0]["tipo"] == "excursion"
+
+
+def test_silencio_de_un_nodo_alerta_a_los_5min_sin_duplicar(env):
+    env.enviar(4, T0 - 600, T0, lambda ts: 1.8)
+    env.t = T0 + 4 * 60 + 59
+    assert tick(env)["alertas_nuevas"] == []
+    env.t = T0 + 5 * 60
+    nuevas = tick(env)["alertas_nuevas"]
+    assert len(nuevas) == 1
+    a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
+    assert a["tipo"] == "sin_datos" and "no reporta hace 5min" in a["mensaje"]
+    env.t = T0 + 20 * 60
+    assert tick(env)["alertas_nuevas"] == []
+
+
+def test_silencio_confirmado_no_vuelve_a_alertar(env):
+    env.enviar(4, T0 - 600, T0, lambda ts: 1.8)
+    env.t = T0 + 5 * 60
+    aid = tick(env)["alertas_nuevas"][0]
+    env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),
+               json={"causa": "Corte de luz", "acciones": ["Revisé el nodo y el WiFi"]})
+    env.t = T0 + 30 * 60
+    assert tick(env)["alertas_nuevas"] == []
+
+
+def test_nodos_sin_lecturas_no_generan_silencio(env):
+    env.t = T0 + 3600
+    assert tick(env)["alertas_nuevas"] == []
+
+
+def test_escalamiento_a_los_10min_al_siguiente_turno(env):
+    aid = crear_excursion(env)
+    antes = len(env.outbox())
+    env.t += 9 * 60
+    env.mantener(3, lambda ts: 7.0)
+    tick(env)
+    assert len(env.outbox()) == antes
+    env.t += 60
+    env.mantener(3, lambda ts: 7.0)
+    tick(env)
+    nuevos = env.outbox()[antes:]
+    assert len(nuevos) == 4                                  # encargado del turno 2 y dueño, por 2 canales
+    assert all(m["texto"].startswith("ESCALADA") for m in nuevos)
+    assert next(a for a in env.c.get("/api/alertas", headers=env.usuario()).json() if a["id"] == aid)["escalada"]
+    env.t += 60
+    env.mantener(3, lambda ts: 7.0)
+    tick(env)
+    assert len(env.outbox()) == antes + 4                    # no se repite
+
+
+def test_confirmar_antes_de_10min_detiene_el_escalamiento(env):
+    aid = crear_excursion(env)
+    antes = len(env.outbox())
+    env.c.post(f"/api/alertas/{aid}/abrir", headers=env.usuario())
+    env.t += 60
+    env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),
+               json={"causa": "Puerta mal cerrada", "acciones": ["Cerré la puerta"]})
+    env.t += 20 * 60
+    env.mantener(3, lambda ts: 7.0)
+    tick(env)
+    assert len(env.outbox()) == antes
+
+
+def test_confirmacion_mide_el_tiempo_desde_que_se_abre_la_alerta(env):
+    aid = crear_excursion(env)
+    env.t += 5
+    env.c.post(f"/api/alertas/{aid}/abrir", headers=env.usuario())
+    env.t += 74
+    r = env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),
+                   json={"causa": "Falla del compresor", "acciones": ["Llamé a servicio técnico", "Revisé el equipo"]})
+    assert r.status_code == 200
+    d = r.json()
+    assert d["estado"] == "confirmada" and d["t_conf_s"] == 74 and len(d["acciones"]) == 2
+
+
+def test_confirmacion_solo_acepta_el_catalogo_cerrado_y_una_vez(env):
+    aid = crear_excursion(env)
+    h = env.usuario()
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h,
+                      json={"causa": "Texto libre inventado", "acciones": ["Cerré la puerta"]}).status_code == 422
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h,
+                      json={"causa": "Corte de luz", "acciones": []}).status_code == 422
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h,
+                      json={"causa": "Corte de luz", "acciones": ["Hice algo raro"]}).status_code == 422
+    ok = {"causa": "Corte de luz", "acciones": ["Revisé el equipo"]}
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h, json=ok).status_code == 200
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h, json=ok).status_code == 422
+
+
+def test_el_rol_lectura_no_puede_abrir_ni_confirmar(env):
+    aid = crear_excursion(env)
+    h = env.usuario("lectura")
+    assert env.c.post(f"/api/alertas/{aid}/abrir", headers=h).status_code == 403
+    assert env.c.post(f"/api/alertas/{aid}/confirmar", headers=h,
+                      json={"causa": "Corte de luz", "acciones": ["Revisé el equipo"]}).status_code == 403
+    assert env.c.get("/api/estado", headers=h).status_code == 200
+
+
+def test_el_historial_no_genera_alertas_en_vivo(env):
+    env.t = T0 + 10 * 3600
+    r = env.enviar(3, T0, T0 + 5 * 3600, lambda ts: 9.0)      # 5h de datos viejos sobre el límite
+    assert r["alertas_nuevas"] == []
+
+
+def test_deriva_se_avisa_con_mas_de_24h_de_anticipacion(env_corto):
+    env = env_corto
+    base, pend, limite = 3.2, 0.05, 5.0
+    r = random.Random(7)
+    inicio = T0 - 30 * 3600                       # 30h de datos normales, 24h cuentan como línea base
+    inicio_deriva = T0
+
+    def temp(ts):
+        sube = pend * (ts - inicio_deriva) / 3600 if ts > inicio_deriva else 0
+        return base + sube + r.gauss(0, 0.1)
+
+    detectada = None
+    for hora in range(30 + 60):
+        desde = inicio + hora * 3600
+        env.t = desde + 3600
+        resp = env.enviar(3, desde, desde + 3599, temp)
+        if resp["alertas_nuevas"]:
+            detectada = hora
+            break
+    assert detectada is not None and detectada >= 30, "no debe haber falsa alarma antes de la deriva"
+    horas_de_deriva = detectada - 30 + 1
+    temp_al_detectar = base + pend * horas_de_deriva
+    assert temp_al_detectar < limite
+    assert (limite - temp_al_detectar) / pend >= 24
+    a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
+    assert a["tipo"] == "deriva" and "llegaría a 5°C" in a["mensaje"]
+    assert {m["texto"].split(".")[0] for m in env.outbox()} == {"AVISO TEMPRANO"}
+
+
+def test_vaciar_el_historial_tras_un_corte_no_cuenta_como_silencio(env):
+    """Un nodo que reconecta y envía 4h atrasadas está reportando, aunque sus lecturas sean viejas."""
+    env.enviar(4, T0 - 4 * 3600, T0 - 3 * 3600, lambda ts: 1.8)
+    env.t = T0 + 600
+    env.enviar(4, T0 - 3 * 3600 + 30, T0, lambda ts: 1.8)
+    assert tick(env)["alertas_nuevas"] == []
+    assert env.estado()["equipos"][3]["reportando"] is True

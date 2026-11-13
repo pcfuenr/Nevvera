@@ -1,0 +1,11 @@
+{
+  "name": "Nevvera",
+  "short_name": "Nevvera",
+  "description": "Alertas de cadena de frío para locales de alimentos",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7f8fd",
+  "theme_color": "#0f7490",
+  "lang": "es",
+  "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}

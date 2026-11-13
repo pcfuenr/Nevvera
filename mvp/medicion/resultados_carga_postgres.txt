@@ -1,0 +1,5 @@
+Medición de carga. Base postgres, 120 nodos, 2026-11-04 01:37. Datos sintéticos, cliente y servidor en la misma máquina.
+Máquina: x86_64, 12 núcleos, Python 3.12.3
+A. Ráfaga de 57600 lecturas: vaciado en 16.23s, 3550 lecturas por segundo, guardadas 57600. Latencia por envío p50 2.127s y p95 2.291s. Meta 200 lect/s o más y vaciado de 300s o menos: cumple.
+B. Régimen normal: 240 envíos, latencia p50 0.6295s, p95 0.7291s, máxima 0.7406s.
+C. Alerta de excursión, 40 muestras: alertas creadas 40, avisos 40. Latencia p50 0.071s, p95 0.081s, máxima 0.086s. Meta p95 de 60s o menos: cumple.

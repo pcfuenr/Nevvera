@@ -1,0 +1,33 @@
+{
+ "fecha": "2026-11-04 01:36",
+ "base": "sqlite",
+ "nodos": 120,
+ "concurrencia": 16,
+ "maquina": "x86_64, 12 núcleos, Python 3.12.3",
+ "A_rafaga": {
+  "lecturas_enviadas": 57600,
+  "lecturas_guardadas": 57600,
+  "vaciado_s": 4.45,
+  "lecturas_por_s": 12937,
+  "latencia_envio_p50_s": 0.555,
+  "latencia_envio_p95_s": 0.712,
+  "meta": "200 lect/s o más y vaciado de 300s o menos",
+  "cumple": true
+ },
+ "B_regimen_normal": {
+  "envios": 240,
+  "latencia_p50_s": 0.2574,
+  "latencia_p95_s": 0.3388,
+  "latencia_max_s": 0.3625
+ },
+ "C_latencia_alerta": {
+  "muestras": 40,
+  "alertas_creadas": 40,
+  "avisos_enviados": 40,
+  "p50_s": 0.027,
+  "p95_s": 0.031,
+  "max_s": 0.039,
+  "meta": "p95 de 60s o menos",
+  "cumple": true
+ }
+}

@@ -1,0 +1,53 @@
+"""Datos iniciales. Con demo=True usa claves fijas y conocidas, SOLO para pruebas y demostraciones.
+
+Con demo=False genera claves aleatorias y las devuelve una sola vez (se guardan solo como hash).
+Los correos y teléfonos son ficticios.
+
+Uso: python -m nevvera.seed [--demo]
+"""
+import secrets
+import sys
+
+from sqlalchemy import select
+
+from .modelos import Equipo, Local, Nodo, Usuario
+
+EQUIPOS = [("Cámara de mantención", "camara", 5), ("Congelador", "congelador", -15),
+           ("Vitrina de carnes", "vitrina", 5), ("Vitrina de pescados", "vitrina", 5)]
+
+
+def sembrar(db, cfg, demo=False):
+    from .servicio import registrar, sha
+    import time
+    if db.scalars(select(Local)).first():
+        return None
+    clave = (lambda demo_clave: demo_clave) if demo else (lambda _: secrets.token_urlsafe(24))
+    cred = {"usuarios": {}, "nodos": {}}
+    loc = Local(nombre="Carnicería El Roble, Concepción")
+    db.add(loc)
+    db.flush()
+    for i, (nombre, tipo, lim) in enumerate(EQUIPOS, 1):
+        eq = Equipo(local_id=loc.id, nombre=nombre, tipo=tipo, limite_c=lim)
+        db.add(eq)
+        db.flush()
+        tok = clave(f"nodo-e{i}-demo")
+        db.add(Nodo(equipo_id=eq.id, token_hash=sha(tok)))
+        cred["nodos"][nombre] = tok
+    usuarios = [("dueno", "Dueño", None, "dueno-demo"), ("encargado", "Encargado turno 1", 1, "encargado1-demo"),
+                ("encargado", "Encargado turno 2", 2, "encargado2-demo"), ("lectura", "Lectura", None, "lectura-demo")]
+    for n, (rol, nombre, turno, kd) in enumerate(usuarios, 1):
+        k = clave(kd)
+        db.add(Usuario(local_id=loc.id, rol=rol, nombre=nombre, correo=f"usuario{n}@ejemplo.cl",
+                       telefono=f"+5690000000{n}", consent_wa=rol != "lectura", turno=turno, key_hash=sha(k)))
+        cred["usuarios"][nombre] = k
+    registrar(db, "Sistema", "Inicio del monitoreo del local con 4 equipos", "Sistema", int(time.time()))
+    return cred
+
+
+if __name__ == "__main__":
+    from .api import crear_app
+    from .config import Config
+    c = Config.desde_entorno()
+    app = crear_app(c)
+    with app.state.escribir() as s:
+        print(sembrar(s, c, demo="--demo" in sys.argv) or "La base ya tenía datos")

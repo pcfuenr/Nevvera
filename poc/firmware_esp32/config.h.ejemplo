@@ -1,0 +1,11 @@
+// Copiar a config.h y completar. NO subir config.h a ningún repositorio: lleva claves.
+#pragma once
+#define WIFI_SSID      "nombre-de-la-red"
+#define WIFI_CLAVE     "clave-de-la-red"
+#define SERVIDOR_URL   "https://nevvera.ejemplo.cl/api/lecturas"
+#define TOKEN_NODO     "token-unico-de-este-nodo"
+#define PIN_SONDA      4      // DS18B20 con resistencia de 4,7k entre datos y 3,3V
+#define PIN_BUZZER     26
+#define PIN_LED        2
+#define LIMITE_CENTI   500    // 5,00°C, debe coincidir con la regla del equipo
+#define TOLERANCIA_S   900    // 15min

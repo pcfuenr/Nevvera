@@ -1,0 +1,22 @@
+Pruebas del MVP con SQLite y cobertura. 2026-11-04 01:41
+..............................................                           [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.3-final-0 ________________
+Name                   Stmts   Miss  Cover   Missing
+----------------------------------------------------
+nevvera/__init__.py        0      0   100%
+nevvera/api.py           219     19    91%   55, 64, 78-83, 87-90, 132, 192, 266-270
+nevvera/canales.py        47     21    55%   32-36, 39-48, 55-56, 59-64, 69
+nevvera/config.py         29      8    72%   30-37
+nevvera/deteccion.py      40      0   100%
+nevvera/main.py            2      2     0%   2-4
+nevvera/modelos.py        83      0   100%
+nevvera/seed.py           36      7    81%   23, 48-53
+nevvera/servicio.py      225     12    95%   118, 153, 255, 294-302, 326
+----------------------------------------------------
+TOTAL                    681     69    90%
+46 passed in 19.98s
+
+Pruebas del MVP con PostgreSQL 16 en Docker
+..............................................                           [100%]
+46 passed in 38.70s

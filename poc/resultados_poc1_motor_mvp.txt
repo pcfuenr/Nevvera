@@ -1,0 +1,16 @@
+PoC-1 con el motor del MVP. 400 semillas, refrigerador simulado. Datos simulados.
+Parámetros: medias horarias, k 0,5, h 4,77, línea base de 72h, reinicio de la suma tras cada alarma.
+Falsas alarmas por semana en un equipo sin falla: media 0.003. Semillas sin ninguna falsa alarma: 99.5%.
+Degradación del compresor: recall 100.0%. Alarma mediana a los 4.62 días de iniciada la falla.
+Anticipación respecto del cruce de 5°C: mediana 28.8h. Con 24h o más de anticipación: 63.4% de los casos con alarma.
+Corte de energía: alerta de excursión con retraso mediano de 77min desde el inicio del corte.
+Puerta abierta de más de 16min: alerta con retraso mediano de 19min desde que se abre.
+
+Sensibilidad a k y h (mismos datos). Meta del requisito 3: 24h o más de anticipación en 95% de las derivas, 1 falsa alarma por semana o menos.
+k, h: falsas alarmas por semana, derivas con 24h o más de anticipación
+  k 0.5, h 4.77: 0.003 por semana, 62.7%  (valores del MVP)
+  k 0.5, h 4.0: 0.008 por semana, 71.8%
+  k 0.5, h 3.0: 0.137 por semana, 85.2%
+  k 0.25, h 4.0: 0.185 por semana, 83.5%
+  k 0.25, h 3.0: 0.718 por semana, 93.5%
+  k 0.5, h 2.0: 1.023 por semana, 97.2%

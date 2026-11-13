@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nevvera Panel</title>
+<style>
+:root{
+  --teal:#0f7490; --teal-d:#0b5a70; --lav:#cfdbfc; --lav-l:#eef2ff; --ink:#1a1f2b; --mut:#5b6475;
+  --line:#d7dbe4; --bg:#f7f8fd; --card:#ffffff; --ok:#15803d; --ok-bg:#dcfce7;
+  --warn:#b45309; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2; --gray:#475569; --gray-bg:#e2e8f0;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:Calibri,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.35}
+button{font:inherit;cursor:pointer}
+.top{background:var(--teal);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.top b{font-size:19px;letter-spacing:.5px}
+.top small{display:block;opacity:.9;font-size:12px}
+.chip{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.chip.ok{background:var(--ok-bg);color:var(--ok)} .chip.warn{background:var(--warn-bg);color:var(--warn)}
+.chip.bad{background:var(--bad-bg);color:var(--bad)} .chip.gray{background:var(--gray-bg);color:var(--gray)}
+.chip.lav{background:var(--lav);color:#1e3a8a}
+.rolebtn{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:999px;padding:4px 10px;font-size:12px}
+.sample{background:var(--warn-bg);color:var(--warn);font-size:11.5px;text-align:center;padding:3px 8px}
+.main{flex:1;overflow-y:auto;padding:12px 12px 16px;background:var(--bg)}
+.nav{display:flex;border-top:1px solid var(--line);background:#fff}
+.nav button{flex:1;border:0;background:none;padding:9px 2px 8px;font-size:12.5px;color:var(--mut);font-weight:600}
+.nav button.on{color:var(--teal);box-shadow:inset 0 3px 0 var(--teal)}
+.nav span{display:block;font-size:19px;line-height:1.1}
+h2{font-size:18px;margin:6px 0 8px}
+h3{font-size:15px;margin:14px 0 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:10px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.eq{width:100%;text-align:left;display:block}
+.eq .t{font-size:26px;font-weight:700}
+.eq .n{font-weight:700}
+.mut{color:var(--mut);font-size:13px}
+.banner{border-radius:12px;padding:11px 12px;margin-bottom:10px;border:1px solid}
+.banner.bad{background:var(--bad-bg);border-color:#fca5a5}
+.banner.warn{background:var(--warn-bg);border-color:#fcd34d}
+.banner.gray{background:var(--gray-bg);border-color:#94a3b8}
+.btn{display:block;width:100%;border:0;border-radius:10px;padding:12px;font-weight:700;background:var(--teal);color:#fff;margin-top:8px}
+.btn.sec{background:#fff;color:var(--teal);border:2px solid var(--teal)}
+.btn.bad{background:var(--bad)}
+.btn:disabled{background:#cbd5e1;color:#64748b;cursor:not-allowed}
+.btn.sm{display:inline-block;width:auto;padding:7px 12px;font-size:14px;margin:4px 4px 0 0}
+.opt{display:block;width:100%;text-align:left;background:#fff;border:2px solid var(--line);border-radius:10px;padding:13px;margin-bottom:8px;font-weight:600;font-size:16px}
+.opt.sel{border-color:var(--teal);background:var(--lav-l)}
+.timer{height:10px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:4px 0 2px}
+.timer i{display:block;height:100%;background:var(--ok);width:0}
+.log{font-size:13px;border-left:3px solid var(--teal);padding:4px 0 4px 9px;margin:0 0 9px}
+.log.broken{border-color:var(--bad);background:var(--bad-bg)}
+.hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--mut);word-break:break-all}
+table{border-collapse:collapse;width:100%;font-size:13px}
+td,th{border:1px solid var(--line);padding:4px 6px;text-align:left}
+label.sw{display:flex;align-items:center;justify-content:space-between;gap:10px}
+input[type=number],input[type=text],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;width:84px}
+select{width:auto}
+.wa{background:#e5ddd5;margin:-12px -12px 0;padding:14px 12px;min-height:420px}
+.wa .bubble{background:#fff;border-radius:4px 14px 14px 14px;padding:10px 12px;box-shadow:0 1px 1px rgba(0,0,0,.15);max-width:94%}
+.wa .bubble b{display:block;margin-bottom:4px}
+.wa .time{text-align:right;font-size:11px;color:#667781;margin-top:4px}
+.watop{background:#075e54;color:#fff;margin:-12px -12px 0;padding:10px 14px;font-weight:700}
+.modal{position:absolute;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
+.modal .box{background:#fff;border-radius:14px;padding:16px;width:100%}
+.prog{height:12px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:8px 0}
+.prog i{display:block;height:100%;background:var(--teal);width:0}
+.toast{position:absolute;left:12px;right:12px;bottom:70px;background:#1a1f2b;color:#fff;border-radius:10px;padding:10px 12px;font-size:14px;z-index:20}
+svg text{font-family:inherit}
+
+@media print{
+  body *{visibility:hidden}
+  .printarea,.printarea *{visibility:visible}
+  .printarea{position:absolute;left:0;top:0;width:100%}
+}
+.app{max-width:480px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.login{padding:24px 18px}
+.login input{width:100%;font-size:18px;padding:10px;margin:8px 0}
+.csv{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;background:#f1f5f9;border-radius:8px;padding:8px}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#0f7490">
+</head>
+<body>
+<div class="app" id="app">
+  <div class="top">
+    <div><b>NEVVERA</b><small id="localname">Panel</small></div>
+    <div style="text-align:right"><button class="rolebtn" id="rolebtn" onclick="go('ajustes')" hidden></button><small id="nodos"></small></div>
+  </div>
+  <div class="main" id="main"></div>
+  <div class="nav" id="nav"></div>
+</div>
+<script>
+const CLAVE = 'nevvera_clave';
+const S = {yo: null, estado: null, view: 'inicio', eqSel: null, alertaId: null, step: 1, causa: null, acc: [], cat: null, t0: null, tras: null, conf: null, salud: null};
+const pad = n => String(n).padStart(2, '0');
+const fmt = (n, d = 1) => n.toFixed(d).replace('.', ',');
+const chip = (c, t) => '<span class="chip ' + c + '">' + t + '</span>';
+const COLOR = {normal: 'ok', deriva: 'warn', excursion: 'bad', sin_datos: 'gray'};
+const TEXTO = {normal: 'Normal', deriva: 'Deriva detectada', excursion: 'Sobre el límite', sin_datos: 'Sin datos'};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+async function api(ruta, op = {}) {
+  const clave = localStorage.getItem(CLAVE);
+  const r = await fetch('/api' + ruta, {...op, headers: {'x-api-key': clave || '', 'content-type': 'application/json', ...(op.headers || {})}});
+  if (r.status === 401) { localStorage.removeItem(CLAVE); S.yo = null; render(); throw new Error('sin acceso'); }
+  if (!r.ok) { let d = ''; try { d = (await r.json()).detail; } catch (e) {} throw new Error(d || ('Error ' + r.status)); }
+  const t = r.headers.get('content-type') || '';
+  return t.includes('json') ? r.json() : r.text();
+}
+function toast(t) {
+  const d = document.createElement('div'); d.className = 'toast'; d.textContent = t;
+  document.getElementById('app').appendChild(d); setTimeout(() => d.remove(), 2800);
+}
+function go(v) { S.view = v; render(); document.getElementById('main').scrollTop = 0; }
+
+async function entrar(clave) {
+  localStorage.setItem(CLAVE, clave);
+  try { S.yo = await api('/yo'); await refrescar(); go('inicio'); }
+  catch (e) { toast('Clave inválida'); }
+}
+function salir() { localStorage.removeItem(CLAVE); S.yo = null; S.estado = null; render(); }
+async function refrescar() {
+  try { S.estado = await api('/estado'); S.tras = Date.now(); } catch (e) { return; }
+  if (S.view === 'inicio') render(true);
+  else { document.getElementById('nodos').textContent = S.estado.nodos.reportando + ' de ' + S.estado.nodos.total + ' nodos reportando'; }
+}
+
+function vLogin() {
+  let h = '<div class="login"><h2>Entrar a Nevvera</h2><div class="mut">Ingrese su clave de acceso.</div><input type="password" id="clave" placeholder="Clave de acceso" autocomplete="off"><button class="btn" onclick="entrar(document.getElementById(\'clave\').value)">Entrar</button>';
+  if (S.salud && S.salud.demo) {
+    h += '<h3>Modo demostración</h3><div class="mut">Claves de prueba, no usar en producción.</div>' +
+      [['Encargado turno 1', 'encargado1-demo'], ['Encargado turno 2', 'encargado2-demo'], ['Dueño', 'dueno-demo'], ['Lectura', 'lectura-demo']]
+        .map(x => '<button class="btn sec" onclick="entrar(\'' + x[1] + '\')">' + x[0] + '</button>').join('');
+  }
+  return h + '</div>';
+}
+
+function vInicio() {
+  const e = S.estado; if (!e) return '<div class="card">Cargando...</div>';
+  let h = '';
+  const dt = Math.floor((Date.now() - S.tras) / 1000);
+  e.alertas_abiertas.forEach(a => {
+    const r = Math.max(0, a.restante_s - dt), c = a.tipo === 'excursion' ? 'bad' : a.tipo === 'deriva' ? 'warn' : 'gray';
+    h += '<div class="banner ' + c + '"><b>' + esc(a.titulo) + '. ' + esc(a.equipo) + '</b><div style="margin:4px 0">' + esc(a.mensaje) + '</div>' +
+      (a.escalada ? '<div class="mut">Escalada al encargado del siguiente turno.</div>' :
+        '<div class="mut">Si nadie confirma, se avisa al siguiente turno en <b class="cd" data-r="' + r + '">' + pad(Math.floor(r / 60)) + ':' + pad(r % 60) + '</b></div>') +
+      (S.yo.rol !== 'lectura' ? '<button class="btn" onclick="abrirAlerta(' + a.id + ')">Confirmar acción</button>' : '<div class="mut">El rol Lectura no puede confirmar.</div>') + '</div>';
+  });
+  h += '<h2>Equipos del local</h2>';
+  e.equipos.forEach(q => {
+    h += '<button class="card eq" onclick="verEq(' + q.id + ')"><div class="row"><span class="n">' + esc(q.nombre) + '</span>' + chip(COLOR[q.estado], TEXTO[q.estado]) + '</div>' +
+      '<div class="row"><span class="t">' + (q.temp === null ? 'Sin lecturas' : fmt(q.temp) + '°C') + '</span><span class="mut">Límite ' + fmt(q.limite_c, 0) + '°C</span></div>' +
+      '<div class="mut">' + (q.ultima_hace_s === null ? 'Aún no reporta.' : 'Última lectura hace ' + (q.ultima_hace_s < 90 ? q.ultima_hace_s + 's' : Math.round(q.ultima_hace_s / 60) + 'min') + '.') + '</div></button>';
+  });
+  return h + '<div class="card"><div class="row"><b>Respaldo local</b>' + chip('ok', '24h por nodo') + '</div><div class="mut">Si cae internet, cada nodo guarda sus lecturas y suena su alarma local.</div></div>';
+}
+async function verEq(id) { S.eqSel = id; S.serie = null; go('equipo'); S.serie = await api('/equipos/' + id + '/serie?horas=24'); if (S.view === 'equipo') render(); }
+
+function linea(vals, lim, aria, limTxt, min) {
+  const W = 330, H = 130, pl = 34, pr = 8, pt = 10, pb = 18;
+  let mn = Math.min(...vals, lim), mx = Math.max(...vals, lim); const p = (mx - mn) * .15 + .2; mn -= p; mx += p; if (min != null) mn = min;
+  const x = i => pl + (W - pl - pr) * i / Math.max(1, vals.length - 1), y = v => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn));
+  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + aria + '">';
+  for (let g = 0; g < 4; g++) { const v = mn + (mx - mn) * g / 3; s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#e5e7eb"/><text x="2" y="' + (y(v) + 4) + '" font-size="10" fill="#64748b">' + fmt(v) + '</text>'; }
+  s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(lim) + '" y2="' + y(lim) + '" stroke="#b91c1c" stroke-dasharray="5 4"/><text x="' + (W - pr) + '" y="' + (y(lim) - 3) + '" font-size="10" fill="#b91c1c" text-anchor="end">' + limTxt + '</text>';
+  s += '<path d="' + vals.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ') + '" fill="none" stroke="#0f7490" stroke-width="2.2"/>';
+  return s + '<text x="' + pl + '" y="' + (H - 3) + '" font-size="10" fill="#64748b">antes</text><text x="' + (W - pr) + '" y="' + (H - 3) + '" font-size="10" fill="#64748b" text-anchor="end">ahora</text></svg>';
+}
+function vEquipo() {
+  const q = S.estado && S.estado.equipos.find(e => e.id === S.eqSel), d = S.serie;
+  let h = '<button class="btn sm sec" onclick="go(\'inicio\')">Volver</button><h2>' + (q ? esc(q.nombre) + ' ' + chip(COLOR[q.estado], TEXTO[q.estado]) : '') + '</h2>';
+  if (!d) return h + '<div class="card">Cargando...</div>';
+  if (!d.puntos.length) return h + '<div class="card">Aún no hay horas completas con datos.</div>';
+  h += '<div class="card"><b>Temperatura, media por hora</b>' + linea(d.puntos.map(p => p.media), d.limite_c, 'Temperatura por hora', 'Límite ' + fmt(d.limite_c, 0) + '°C') + '</div>';
+  h += '<div class="card"><b>Detección de deriva (CUSUM)</b>';
+  if (d.linea_base_lista) {
+    h += linea(d.puntos.map(p => p.S), d.h, 'Suma acumulada CUSUM', 'h = ' + fmt(d.h, 2), 0) +
+      '<div class="mut">Alerta cuando la suma S pasa h. k = ' + fmt(d.k) + 'σ. Línea base: media ' + fmt(d.mu) + '°C y σ ' + fmt(d.sd, 2) + '°C.</div>' +
+      (d.alarma ? '<div class="banner warn" style="margin:8px 0 0">Deriva detectada.' + (d.horas_al_limite ? ' Al ritmo actual llegaría al límite en unas ' + Math.round(d.horas_al_limite) + 'h.' : '') + '</div>' : '<div class="mut" style="margin-top:6px">Sin deriva. La suma está bajo el umbral.</div>');
+  } else h += '<div class="mut">Construyendo la línea base: ' + d.horas_disponibles + ' de ' + d.horas_base + ' horas.</div>';
+  return h + '</div>';
+}
+
+async function abrirAlerta(id) {
+  try {
+    await api('/alertas/' + id + '/abrir', {method: 'POST'});
+    S.cat = S.cat || await api('/catalogo');
+    S.alertaId = id; S.step = 1; S.causa = null; S.acc = []; S.t0 = Date.now(); go('confirmar');
+  } catch (e) { toast(e.message); }
+}
+function vConfirmar() {
+  const a = S.estado.alertas_abiertas.find(x => x.id === S.alertaId); if (!a) return '<div class="card">La alerta ya no está abierta.</div><button class="btn" onclick="go(\'inicio\')">Volver</button>';
+  const el = Math.floor((Date.now() - S.t0) / 1000);
+  let h = '<div class="row"><b>Paso ' + S.step + ' de 3</b><span id="tl" class="mut">' + el + 's de 90s</span></div><div class="timer"><i id="tb" style="width:' + Math.min(100, el / 90 * 100) + '%"></i></div><div class="mut" style="margin-bottom:6px">' + esc(a.titulo) + '. ' + esc(a.equipo) + '</div>';
+  if (S.step === 1) { h += '<h2>¿Qué pasó?</h2>' + S.cat.causas.map((c, i) => '<button class="opt ' + (S.causa === c ? 'sel' : '') + '" onclick="pickCausa(' + i + ')">' + esc(c) + '</button>').join(''); }
+  else if (S.step === 2) { h += '<h2>¿Qué hizo?</h2><div class="mut" style="margin-bottom:6px">Puede elegir más de una.</div>' + S.cat.acciones.map((c, i) => '<button class="opt ' + (S.acc.includes(c) ? 'sel' : '') + '" onclick="pickAcc(' + i + ')">' + (S.acc.includes(c) ? '✔ ' : '') + esc(c) + '</button>').join('') + '<button class="btn" ' + (S.acc.length ? '' : 'disabled') + ' onclick="S.step=3;render()">Siguiente</button>'; }
+  else h += '<h2>Revise y confirme</h2><div class="card"><div><b>Causa:</b> ' + esc(S.causa) + '</div><div><b>Acciones:</b> ' + S.acc.map(esc).join(', ') + '</div></div><div class="mut">Solo se guarda su rol, la hora y lo elegido. Sin fotos, texto libre ni ubicación.</div><button class="btn" onclick="confirmar()">Confirmar</button><button class="btn sec" onclick="S.step=2;render()">Atrás</button>';
+  return h;
+}
+function pickCausa(i) { S.causa = S.cat.causas[i]; S.step = 2; render(); }
+function pickAcc(i) { const c = S.cat.acciones[i], k = S.acc.indexOf(c); if (k >= 0) S.acc.splice(k, 1); else S.acc.push(c); render(); }
+async function confirmar() {
+  try { S.conf = await api('/alertas/' + S.alertaId + '/confirmar', {method: 'POST', body: JSON.stringify({causa: S.causa, acciones: S.acc})}); await refrescar(); go('listo'); }
+  catch (e) { toast(e.message); }
+}
+function vListo() {
+  const t = S.conf.t_conf_s, ok = t !== null && t <= 90;
+  return '<div class="card" style="text-align:center;margin-top:20px"><div style="font-size:44px">✅</div><h2>Alerta confirmada</h2><div style="font-size:30px;font-weight:700">' + (t === null ? '' : t + 's') + '</div><div>' + (t === null ? '' : chip(ok ? 'ok' : 'bad', ok ? 'Dentro de la meta de 90s' : 'Sobre la meta de 90s')) + '</div><div class="mut" style="margin-top:8px">Se detuvo el escalamiento y la acción quedó en la bitácora.</div></div><button class="btn" onclick="go(\'bitacora\')">Ver la bitácora</button><button class="btn sec" onclick="go(\'inicio\')">Volver al inicio</button>';
+}
+
+async function vBitacora() {
+  const [ev, v] = await Promise.all([api('/bitacora?limite=60'), api('/bitacora/verificar')]);
+  let h = '<h2>Bitácora inmutable</h2><div class="mut" style="margin-bottom:8px">Cada registro guarda el SHA-256 del anterior. Si alguien cambia o borra un evento pasado, la cadena se rompe.</div>' +
+    '<div class="banner ' + (v.integra ? 'gray' : 'bad') + '">' + (v.integra ? '<b>Cadena íntegra.</b> ' + v.registros + ' registros verificados.' : '<b>Cadena rota</b> en el registro #' + v.roto_en + '.') + '</div>';
+  ev.forEach(e => { h += '<div class="log ' + (!v.integra && e.n >= v.roto_en ? 'broken' : '') + '"><b>#' + e.n + ' ' + esc(e.tipo) + '</b> ' + new Date(e.ts * 1000).toLocaleString('es-CL') + '<div>' + esc(e.texto) + '</div><div class="mut">' + esc(e.actor) + '</div><div class="hash">hash ' + e.hash.slice(0, 16) + '...<br>previo ' + e.prev_hash.slice(0, 16) + '...</div></div>'; });
+  return h;
+}
+async function vReportes() {
+  if (S.yo.rol === 'lectura') return '<h2>Reportes</h2><div class="card">El rol Lectura no puede exportar reportes.</div>';
+  const csv = await api('/reporte.csv?horas=24'), lineas = csv.trim().split('\n'), hash = lineas[lineas.length - 1].split(',')[1];
+  S.csv = csv;
+  return '<h2>Reportes</h2><div class="mut" style="margin-bottom:8px">Reporte para fiscalización. Incluye un código que permite comprobar que no fue alterado.</div><div class="card printarea"><b>Reporte de temperaturas, últimas 24h</b><div class="mut" style="margin:6px 0 4px">Código de verificación SHA-256</div><div class="hash">' + hash + '</div><div class="csv" style="margin-top:8px">' + esc(lineas.slice(0, 14).join('\n')) + '\n...</div></div><button class="btn" onclick="descargar()">Exportar CSV</button><button class="btn sec" onclick="window.print()">Exportar PDF</button>';
+}
+function descargar() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.csv], {type: 'text/csv;charset=utf-8'})); a.download = 'nevvera_reporte.csv'; a.click();
+}
+async function vAjustes() {
+  const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno';
+  let h = '<h2>Ajustes</h2><div class="card"><b>' + esc(y.nombre) + '</b><div class="mut">Rol ' + esc(y.rol_texto) + '. Cada rol ve solo su local.</div>' + (dueno ? '<div class="mut" style="margin-top:4px">Verificación en 2 pasos: pendiente de implementar.</div>' : '') + '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
+  h += '<div class="card"><b>Reglas por equipo</b>';
+  S.estado.equipos.forEach(q => { h += '<div class="row" style="margin-top:6px"><span>' + esc(q.nombre) + '</span><span class="mut">Límite ' + fmt(q.limite_c, 0) + '°C, ' + q.tolerancia_min + 'min</span></div>'; });
+  h += dueno ? '<div class="row" style="margin-top:8px"><span>Tolerancia de todos</span><span><input type="number" id="tol" min="5" max="60" value="' + S.estado.equipos[0].tolerancia_min + '"> min <button class="btn sm" onclick="guardarTol()">Guardar</button></span></div>' : '<div class="mut" style="margin-top:4px">Solo el Dueño puede cambiar las reglas.</div>';
+  h += '</div><div class="card"><b>Avisos por WhatsApp</b><label class="sw" style="margin-top:6px"><span>Recibir avisos en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label><div class="mut" style="margin-top:4px">Solo con su consentimiento y se puede retirar cuando quiera. El correo siempre se mantiene.</div></div>';
+  h += '<div class="card"><b>Mis datos, Ley 21.719</b><div class="mut">Nevvera no guarda RUT, dirección ni ubicación del personal.</div></div>';
+  if (S.salud && S.salud.demo) {
+    const ob = await api('/dev/outbox').catch(() => []);
+    h += '<div class="card"><b>Mensajes enviados (modo demostración)</b><div class="mut">En demostración los avisos no salen, se guardan aquí.</div>' + (ob.length ? ob.slice(0, 8).map(m => '<div class="log"><b>' + esc(m.canal) + '</b> a ' + esc(m.destino) + '<div>' + esc(m.texto) + '</div></div>').join('') : '<div class="mut">Sin mensajes.</div>') + '</div>';
+  }
+  return h;
+}
+async function guardarTol() {
+  const t = +document.getElementById('tol').value;
+  try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + 'min guardada'); render(); }
+  catch (e) { toast(e.message); }
+}
+async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
+
+const NAV = [['inicio', '🏠', 'Inicio'], ['bitacora', '📒', 'Bitácora'], ['reportes', '📄', 'Reportes'], ['ajustes', '⚙️', 'Ajustes']];
+async function render(suave) {
+  const main = document.getElementById('main'), nav = document.getElementById('nav');
+  if (!S.yo) { main.innerHTML = vLogin(); nav.innerHTML = ''; document.getElementById('rolebtn').hidden = true; return; }
+  document.getElementById('rolebtn').hidden = false; document.getElementById('rolebtn').textContent = 'Rol: ' + S.yo.rol_texto;
+  if (S.estado) { document.getElementById('localname').textContent = S.estado.local; document.getElementById('nodos').textContent = S.estado.nodos.reportando + ' de ' + S.estado.nodos.total + ' nodos reportando'; }
+  const top = main.scrollTop, v = S.view; let html;
+  try {
+    html = {inicio: vInicio, equipo: vEquipo, confirmar: vConfirmar, listo: vListo, bitacora: vBitacora, reportes: vReportes, ajustes: vAjustes}[v]();
+    if (html instanceof Promise) html = await html;
+  } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
+  if (v !== S.view) return;
+  main.innerHTML = html; if (suave) main.scrollTop = top;
+  const tab = ['inicio', 'equipo', 'confirmar', 'listo'].includes(v) ? 'inicio' : v;
+  nav.innerHTML = NAV.map(n => '<button class="' + (tab === n[0] ? 'on' : '') + '" onclick="go(\'' + n[0] + '\')"><span>' + n[1] + '</span>' + n[2] + '</button>').join('');
+}
+
+setInterval(() => {
+  document.querySelectorAll('.cd').forEach(e => { const r = Math.max(0, +e.dataset.r - Math.floor((Date.now() - S.tras) / 1000)); e.textContent = pad(Math.floor(r / 60)) + ':' + pad(r % 60); });
+  if (S.view === 'confirmar' && S.t0) { const el = Math.floor((Date.now() - S.t0) / 1000), tb = document.getElementById('tb'); if (tb) { tb.style.width = Math.min(100, el / 90 * 100) + '%'; tb.style.background = el > 90 ? '#b91c1c' : el > 60 ? '#b45309' : '#15803d'; } const tl = document.getElementById('tl'); if (tl) tl.textContent = el + 's de 90s'; }
+}, 1000);
+setInterval(() => { if (S.yo && (S.view === 'inicio' || S.view === 'equipo')) refrescar(); }, 5000);
+
+(async function () {
+  try { S.salud = await (await fetch('/api/salud')).json(); } catch (e) {}
+  // Solo en modo demostración: #demo/clave/vista abre directo esa pantalla (sirve para tomar capturas)
+  const m = location.hash.match(/^#demo\/([\w-]+)\/(\w+)(?:\/(\d+))?$/);
+  if (m && S.salud && S.salud.demo) localStorage.setItem(CLAVE, m[1]);
+  if (localStorage.getItem(CLAVE)) { try { S.yo = await api('/yo'); await refrescar(); } catch (e) {} }
+  if (m && S.yo && S.salud.demo) {
+    if (m[2] === 'confirmar') { const a = S.estado.alertas_abiertas[0]; if (a) await abrirAlerta(a.id); }
+    else if (m[2] === 'equipo') { await verEq(+m[3] || 3); }
+    else S.view = m[2];
+  }
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
