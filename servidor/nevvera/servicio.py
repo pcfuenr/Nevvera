@@ -194,6 +194,12 @@ def _crear_alerta(db, cfg, canales, equipo, tipo, mensaje, ahora):
     return a
 
 
+def reciente(cfg, ts, ahora):
+    """La lectura es de los últimos minutos de silencio. Acepta el adelanto de reloj que también acepta la API,
+    así un nodo con el reloj unos segundos adelantado sigue alertando (defecto D7)."""
+    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.silencio_min * 60
+
+
 def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
     """Cierra solo el silencio recuperado con contacto y lecturas recientes.
 
@@ -202,8 +208,7 @@ def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
     """
     if nodo.ultimo_contacto is None or nodo.ultima_ts is None:
         return
-    if not (0 <= ahora - nodo.ultimo_contacto < cfg.silencio_min * 60
-            and 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60):
+    if not (0 <= ahora - nodo.ultimo_contacto < cfg.silencio_min * 60 and reciente(cfg, nodo.ultima_ts, ahora)):
         return
     alerta = _abierta(db, nodo.equipo_id, "sin_datos")
     if not alerta or nodo.ultima_ts <= alerta.creada or nodo.ultimo_contacto <= alerta.creada:
@@ -240,12 +245,12 @@ def ventana_ritmo(res):
 def seguir_excursion(db, cfg, canales, nodo, ahora):
     """Acción y resolución son eventos distintos; solo datos continuos prueban recuperación."""
     if nodo.ultima_ts is None or nodo.ultimo_contacto is None or not (
-            0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60
+            reciente(cfg, nodo.ultima_ts, ahora)
             and 0 <= ahora - nodo.ultimo_contacto < cfg.silencio_min * 60):
         return
     eq = db.get(Equipo, nodo.equipo_id)
     ultima = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id,
-                       Lectura.ts <= ahora).order_by(Lectura.ts.desc()).limit(1)).first()
+                       Lectura.ts <= ahora + cfg.desfase_max_s).order_by(Lectura.ts.desc()).limit(1)).first()
     if not ultima:
         return
     a = _abierta(db, eq.id, "excursion")
@@ -255,7 +260,7 @@ def seguir_excursion(db, cfg, canales, nodo, ahora):
             Alerta.tipo == "excursion").order_by(Alerta.id.desc()).limit(1)).first()
         if anterior and anterior.estado == "confirmada" and anterior.accion_ts is None:
             bajo = db.execute(select(Lectura.ts).where(Lectura.nodo_id == nodo.id,
-                Lectura.ts >= anterior.creada, Lectura.ts <= ahora, Lectura.temp <= eq.limite_c).limit(1)).first()
+                Lectura.ts >= anterior.creada, Lectura.ts <= ahora + cfg.desfase_max_s, Lectura.temp <= eq.limite_c).limit(1)).first()
             if not bajo:
                 a = anterior
                 a.estado, a.accion_ts = "abierta", a.confirmada_ts
@@ -287,7 +292,7 @@ def evaluar(db, cfg, canales, equipo, ahora):
         cerrar_silencio_recuperado(db, cfg, nodo, ahora)
         seguir_excursion(db, cfg, canales, nodo, ahora)
         seguir_deriva(db, cfg, nodo, ahora)
-    if not nodo or nodo.ultima_ts is None or not 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60:
+    if not nodo or not reciente(cfg, nodo.ultima_ts, ahora):
         return []
     creadas = []
     ult = [(r[0], r[1]) for r in db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
@@ -311,7 +316,7 @@ def evaluar(db, cfg, canales, equipo, ahora):
 def seguir_deriva(db, cfg, nodo, ahora):
     """No reinicia el detector al actuar. Exige tres horas completas de recuperación."""
     a = _abierta(db, nodo.equipo_id, "deriva")
-    if not a or nodo.ultima_ts is None or not 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60:
+    if not a or not reciente(cfg, nodo.ultima_ts, ahora):
         return
     eq = db.get(Equipo, nodo.equipo_id)
     ultima = db.scalars(select(Lectura).where(Lectura.nodo_id == nodo.id, Lectura.ts == nodo.ultima_ts)).first()

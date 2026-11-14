@@ -208,3 +208,20 @@ def test_vaciar_el_historial_tras_un_corte_no_cuenta_como_silencio(env):
     env.enviar(4, T0 - 3 * 3600 + 30, T0, lambda ts: 1.8)
     assert tick(env)["alertas_nuevas"] == []
     assert env.estado()["equipos"][3]["reportando"] is True
+
+
+def test_nodo_con_reloj_adelantado_igual_alerta(env):
+    """Defecto D7: con el reloj del nodo 20s adelantado no se creaba la alerta de excursión."""
+    adelanto = 20
+    env.enviar(3, T0 - 3600 + adelanto, T0 - 30 + adelanto, lambda ts: 3.2)
+    env.t = T0 + 16 * 60
+    r = env.enviar(3, T0 + adelanto, T0 + 16 * 60 + adelanto, lambda ts: 7.0)
+    assert len(r["alertas_nuevas"]) == 1
+
+
+def test_lectura_con_mas_adelanto_del_tolerado_se_rechaza(env):
+    """Más de 5min de adelanto se rechaza. El nodo deja de reportar y salta el aviso de silencio."""
+    ok = {"lecturas": [{"seq": 1, "ts": T0 + env.cfg.desfase_max_s, "temp_c": 3}]}
+    assert env.c.post("/api/lecturas", json=ok, headers=env.nodo(1)).status_code == 200
+    malo = {"lecturas": [{"seq": 2, "ts": T0 + env.cfg.desfase_max_s + 1, "temp_c": 3}]}
+    assert env.c.post("/api/lecturas", json=malo, headers=env.nodo(1)).status_code == 422

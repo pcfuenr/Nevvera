@@ -275,7 +275,7 @@ def crear_app(cfg=None, reloj=time.time):
         ahora = int(app.state.reloj())
         with escribir() as db:
             nodo = nodo_de(db, request)
-            if any(l.ts > ahora + 3600 for l in lote.lecturas):
+            if any(l.ts > ahora + cfg.desfase_max_s for l in lote.lecturas):
                 raise HTTPException(422, "Hay lecturas con hora en el futuro")
             aceptadas, duplicadas = servicio.ingerir(db, nodo, [l.model_dump() for l in lote.lecturas], ahora)
             nuevas = servicio.evaluar(db, cfg, canales, db.get(Equipo, nodo.equipo_id), ahora)
