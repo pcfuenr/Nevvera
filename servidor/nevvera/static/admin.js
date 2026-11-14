@@ -1,0 +1,25 @@
+﻿// Administración del local y verificación en dos pasos.
+function seguridadHtml(y) {
+  return '<section class="card"><h2 class="titulo">Seguridad de la cuenta</h2>' + (y.dos_pasos ? '<p class="mut">Verificación en dos pasos activada.</p>' :
+    '<p class="mut">Protege tu acceso con una aplicación de autenticación.</p><button class="btn sm sec" onclick="prepararDosPasos()">Configurar verificación</button>' +
+    (S.totp ? '<p class="mut">Agrega una cuenta en tu aplicación de autenticación e ingresa esta clave. Luego confirma con su código de 6 dígitos. La configuración vence en 10 minutos.</p><code class="hash">' + esc(S.totp.secreto) + '</code><label class="mut" for="codigo-activar">Código</label><input class="campo" id="codigo-activar" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="btn" onclick="activarDosPasos()">Activar</button>' : '')) + '</section>';
+}
+async function prepararDosPasos() { try { S.totp = await api('/auth/totp/preparar',{method:'POST'}); render(true); } catch(e){toast(e.message);} }
+async function activarDosPasos() {
+  try { const r = await fetch('/api/auth/totp/activar',{method:'POST',headers:{'content-type':'application/json','x-api-key':localStorage.getItem(CLAVE)},body:JSON.stringify({codigo:document.getElementById('codigo-activar').value})});
+    const d=await r.json(); if(!r.ok) throw new Error(d.detail); localStorage.setItem(CLAVE,d.token); S.totp=null; S.yo=await api('/yo'); await refrescar(); render(); toast('Verificación activada');
+  } catch(e){toast(e.message);}
+}
+function camposRegla(id,tipo,limite,tolerancia) {
+  const recomendado=tipo==='congelador'?-18:5;
+  return '<div class="rule-fields"><label>Límite máximo (°C)<input class="campo" type="number" id="'+id+'-lim" min="-30" max="15" step="0.1" value="'+limite+'"></label><label>Tolerancia (min)<input class="campo" type="number" id="'+id+'-tol" min="5" max="60" value="'+tolerancia+'"></label></div><p class="mut">Referencia para este tipo: '+recomendado+' °C. La tolerancia evita alertar por aperturas breves.</p><label class="sw"><span>Acepto un límite menos exigente que la referencia, si lo elijo.</span><input type="checkbox" id="'+id+'-aceptar"></label>';
+}
+function reglaForm(id) { return {limite_c:+document.getElementById(id+'-lim').value,tolerancia_min:+document.getElementById(id+'-tol').value,aceptar_menos_exigente:document.getElementById(id+'-aceptar').checked}; }
+function administracionHtml(e) {
+  return '<details class="card"><summary>Administrar local y equipos</summary><label for="nombre-local" class="mut">Nombre del local</label><input id="nombre-local" class="campo" maxlength="80" value="'+esc(e.local)+'"><button class="btn sm sec" onclick="guardarLocal()">Guardar nombre</button><h2 class="titulo">Agregar equipo y nodo</h2><label for="nuevo-nombre" class="mut">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" placeholder="Ej. Congelador de bodega"><label for="nuevo-tipo" class="mut">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select><div id="nueva-regla">'+camposRegla('nuevo','camara',5,15)+'</div><button class="btn" onclick="crearEquipo()">Crear equipo y credencial del nodo</button></details>' +
+    (S.nuevoNodo ? '<section class="card"><h2 class="titulo">Configurar el nodo del equipo #'+S.nuevoNodo.id+'</h2><p class="mut">Copia esta credencial en TOKEN_NODO del firmware. Solo se entrega una vez; al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Credencial del nuevo nodo" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar credencial</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
+}
+async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Credencial copiada');}catch(e){toast('Selecciona y copia la credencial desde el campo.');}}
+async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
+async function crearEquipo(){try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
+async function guardarRegla(id){try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}

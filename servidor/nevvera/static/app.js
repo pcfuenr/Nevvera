@@ -1,0 +1,459 @@
+const CLAVE = 'nevvera_clave';
+const S = {yo: null, estado: null, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
+           alertaId: null, det: null, lect: null, serieA: null, abierta: null,
+           eqSel: null, lectE: null, serie: null, rango: 24,
+           cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, csv: ''};
+
+// Utilidades
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = (n, d = 1) => Number(n).toFixed(d).replace('.', ',').replace(/^-/, '−');
+const pad = n => String(n).padStart(2, '0');
+const ahoraSrv = () => Date.now() / 1000 + S.off;
+const hhmm = ts => { const d = new Date(ts * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const fecha = ts => new Date(ts * 1000).toLocaleDateString('es-CL', {day: 'numeric', month: 'short'}) + ' · ' + hhmm(ts);
+function dur(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 90) return s + ' s';
+  const m = Math.round(s / 60); if (m < 90) return m + ' min';
+  return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+}
+const lista = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
+const canales = cs => lista([...cs].sort((a, b) => (a === 'whatsapp' ? -1 : 1) - (b === 'whatsapp' ? -1 : 1)).map(c => c === 'whatsapp' ? 'WhatsApp' : c === 'sms' ? 'SMS' : 'correo'));
+const iniciales = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+const eqDe = id => S.estado && S.estado.equipos.find(e => e.id === id);
+const cargando = () => '<div class="vacio">Cargando…</div>';
+const atras = (txt, fn) => '<button class="back" onclick="' + fn + '">‹ ' + txt + '</button>';
+const ICONOS = {
+  inicio: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  alertas: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+  historial: '<path d="M8 3h8l4 4v14H4V3h4M14 3v5h6M8 12h8M8 16h6"/>',
+  local: '<path d="M3 10v11h18V10M2 10l2-7h16l2 7M2 10c0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0 0 3 5 3 5 0M9 21v-7h6v7"/>',
+  sin_datos: '<path d="M3 3l18 18M2 8a16 16 0 0 1 3-2m4-2a16 16 0 0 1 13 4M5 12a11 11 0 0 1 4-2m5 0a11 11 0 0 1 5 2M8.5 16a6 6 0 0 1 7 0M12 20h.01"/>',
+  excursion: '<path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0M12 8v10M18 5h3M18 9h3"/>',
+  deriva: '<path d="M3 17l6-6 4 4 8-10M15 5h6v6"/>',
+  arrow: '<path d="M5 12h14M14 7l5 5-5 5"/>'
+};
+const icono = nombre => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONOS[nombre] || ICONOS.alertas) + '</svg>';
+
+const ETQ = {excursion: 'ALERTA · FUERA DE RANGO', deriva: 'AVISO TEMPRANO · DERIVA', sin_datos: 'SIN DATOS'};
+const CORTO = {excursion: 'Fuera de rango', deriva: 'Deriva', sin_datos: 'Sin datos'};
+const TONO = {excursion: 'bad', deriva: 'warn', sin_datos: 'gray'};
+const RANGO = {bad: 0, gray: 1, warn: 2, teal: 3, ok: 4};
+
+async function api(ruta, op = {}) {
+  const r = await fetch('/api' + ruta, {signal: AbortSignal.timeout(12000), ...op, headers: {'x-api-key': localStorage.getItem(CLAVE) || '', 'content-type': 'application/json', ...(op.headers || {})}});
+  if (r.status === 401) { localStorage.removeItem(CLAVE); S.yo = null; render(); throw new Error('Sin acceso'); }
+  if (!r.ok) { let d = ''; try { d = (await r.json()).detail; } catch (e) {} throw new Error(typeof d === 'string' && d ? d : 'Error ' + r.status); }
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
+}
+function toast(t) {
+  const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t;
+  document.getElementById('app').appendChild(d); setTimeout(() => d.remove(), 3000);
+}
+const TABS = ['inicio', 'alertas', 'historial', 'local'];
+let cuentaAbierta = false;
+function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
+
+let actualizando = false;
+async function refrescar() {
+  if (actualizando || S.yo?.requiere_dos_pasos) return;
+  actualizando = true;
+  try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
+  catch (e) { S.conectado = false; if (S.yo && ['inicio', 'equipo'].includes(S.view)) render(true); return; }
+  finally { actualizando = false; pintarConexion(); }
+  if (S.view === 'inicio' || S.view === 'equipo' || S.view === 'alertas') render(true);
+  else pintarNav();
+}
+function pintarConexion() {
+  const aviso = document.getElementById('connection');
+  const sinConexion = !navigator.onLine || !S.conectado || (S.tras && Date.now() - S.tras > 20000);
+  aviso.hidden = !sinConexion || !S.yo;
+  if (!aviso.hidden) aviso.textContent = (!navigator.onLine ? 'Sin conexión a internet.' : 'No se pudo actualizar el panel.') +
+    (S.tras ? ' Mostrando los últimos datos recibidos a las ' + hhmm(S.tras / 1000) + '. Reintentando…' : ' Reintentando…');
+}
+window.addEventListener('offline', pintarConexion);
+window.addEventListener('online', () => { if (S.yo) refrescar(); });
+
+// Estado de un equipo, tal como se muestra
+function pillEq(q) {
+  if (q.temp === null) return ['gray', 'Sin lecturas'];
+  if (!vigente(q)) return ['gray', q.reportando ? 'Sin lectura reciente' : 'Sin datos'];
+  if (q.temp > q.limite_c) return q.estado === 'excursion' ? ['bad', q.accion_ts ? 'Fuera de rango · acción registrada' : 'Fuera de rango'] : ['warn', 'Sobre el límite'];
+  if (q.estado === 'sin_datos') return ['teal', 'Volvió a reportar'];
+  if (q.estado === 'excursion') return ['warn', 'Verificando recuperación'];
+  if (q.estado === 'deriva') return ['warn', 'Deriva'];
+  return ['ok', 'Normal'];
+}
+const vigente = q => q.temp !== null && q.reportando && q.lectura_vigente !== false && q.ts <= ahoraSrv() && ahoraSrv() - q.ts < (q.vigencia_s || 300);
+const tempTxt = q => vigente(q) ? fmt(q.temp) + ' °C' : '—';
+const tempClase = q => !vigente(q) ? 'c-mut' : q.temp > q.limite_c ? (q.estado === 'excursion' ? 'c-bad' : 'c-warn') : '';
+function subTxt(q) {
+  const lim = 'Límite ' + fmt(q.limite_c, 0) + ' °C';
+  if (q.temp === null) return 'Aún no reporta';
+  if (!vigente(q)) return 'Última lectura hace ' + dur(ahoraSrv() - q.ts) + (q.reportando ? ' · sincronizando historial' : ' · sin conexión');
+  if (q.sobre_desde) return lim + ' · sobre el límite ' + dur(ahoraSrv() - q.sobre_desde);
+  if (q.estado === 'deriva' && q.pendiente_c_dia) return lim + ' · sube ' + fmt(q.pendiente_c_dia) + ' °C por día';
+  return lim + ' · hace ' + dur(q.ultima_hace_s + (Date.now() - S.tras) / 1000);
+}
+function tempGrande(q, extra) {
+  if (!q) return '';
+  const nota = vigente(q) ? 'límite ' + fmt(q.limite_c, 0) + ' °C · tolerancia ' + q.tolerancia_min + ' min'
+    : q.temp === null ? 'sin lecturas todavía' : 'última lectura ' + fmt(q.temp) + ' °C a las ' + hhmm(q.ts);
+  return '<div class="big"><span class="bt num ' + (extra || tempClase(q)) + '">' + tempTxt(q) + '</span><span class="bl">' + nota + '</span></div>';
+}
+
+// Ingreso
+function vLogin() {
+  let h = '<div class="login"><div class="brand">Nevvera</div><p class="mut">Monitoreo de la cadena de frío. Ingrese su clave de acceso.</p>' +
+    '<label for="clave" class="mut">Clave de acceso</label><input class="campo" type="password" id="clave" autocomplete="off" onkeydown="if(event.key===\'Enter\')entrar(this.value)">' +
+    '<label for="codigo-login" class="mut">Código de verificación (si está activado)</label><input id="codigo-login" class="campo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" onkeydown="if(event.key===\'Enter\')entrar(document.getElementById(\'clave\').value)">' +
+    '<button class="btn" onclick="entrar(document.getElementById(\'clave\').value)">Entrar</button>';
+  if (S.salud && S.salud.demo) {
+    h += '<h3 class="titulo" style="margin-top:28px">Modo demostración</h3><p class="mut">Claves de prueba. No usar en producción.</p>' +
+      [['Dueño', 'dueno-demo'], ['Encargado turno 1', 'encargado1-demo'], ['Encargado turno 2', 'encargado2-demo'], ['Solo lectura', 'lectura-demo']]
+        .map(x => '<button class="btn sec" onclick="entrar(\'' + x[1] + '\')">' + x[0] + '</button>').join('');
+  }
+  return h + '</div>';
+}
+async function entrar(clave) {
+  try {
+    const r = await fetch('/api/auth/sesion', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({clave, codigo:document.getElementById('codigo-login')?.value || ''})});
+    const d = await r.json(); if (!r.ok) throw new Error(d.detail || 'No se pudo ingresar');
+    localStorage.setItem(CLAVE,d.token); S.yo = await api('/yo');
+    if (S.yo.requiere_dos_pasos) return go('local');
+    await refrescar(); go('inicio');
+  } catch (e) { toast(e.message); }
+}
+async function salir() { try { await api('/auth/salir',{method:'POST'}); } catch(e) {} cuentaAbierta = false; localStorage.removeItem(CLAVE); S.yo = null; S.estado = null; S.nuevoNodo = null; S.totp = null; render(); }
+
+function pintarCuenta() {
+  const boton = document.getElementById('account-toggle'), menu = document.getElementById('account-menu');
+  if (boton) boton.setAttribute('aria-expanded', String(cuentaAbierta));
+  if (menu) menu.hidden = !cuentaAbierta;
+}
+function alternarCuenta() { cuentaAbierta = !cuentaAbierta; pintarCuenta(); }
+document.addEventListener('click', e => {
+  if (cuentaAbierta && !e.target.closest('.account-wrap')) { cuentaAbierta = false; pintarCuenta(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && cuentaAbierta) {
+    cuentaAbierta = false; pintarCuenta();
+    document.getElementById('account-toggle')?.focus();
+    e.preventDefault();
+  }
+});
+document.addEventListener('focusin', e => {
+  if (cuentaAbierta && !e.target.closest('.account-wrap')) { cuentaAbierta = false; pintarCuenta(); }
+});
+
+function hdr() {
+  const [nom, ...resto] = S.estado ? S.estado.local.split(/,\s*/) : [''];
+  return '<header class="hdr"><div class="location"><span class="location-icon">' + icono('local') + '</span><div class="loc"><span class="loc-n">' + esc(nom) + '</span>' +
+    (resto.length ? '<span class="loc-c">' + esc(resto.join(', ')) + '</span>' : '') + '</div></div>' +
+    '<div class="account-wrap"><button id="account-toggle" class="account" onclick="alternarCuenta()" aria-expanded="' + cuentaAbierta + '" aria-controls="account-menu" aria-label="Mi cuenta: ' + esc(S.yo.nombre) + '"><span class="account-text"><b>' + esc(S.yo.nombre) + '</b><span>' + esc(S.yo.rol_texto) + '</span></span><span class="avatar">' + esc(iniciales(S.yo.nombre)) + '</span></button>' +
+    '<div id="account-menu" class="account-menu"' + (cuentaAbierta ? '' : ' hidden') + '><div class="account-menu-heading"><b>' + esc(S.yo.nombre) + '</b><span>' + esc(S.yo.rol_texto) + '</span></div>' +
+    '<button id="account-local" onclick="go(\'local\')">' + icono('local') + 'Mi local</button>' +
+    '<button id="account-logout" class="account-logout" onclick="salir()"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4H4v16h5M10 12h11M17 8l4 4-4 4"/></svg>Cerrar sesión</button></div></div></header>';
+}
+
+const pagina = (t, sub) => '<div class="pg"><h1>' + esc(t) + '</h1>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+
+// Panel
+function resumen(a) {
+  const q = eqDe(a.equipo_id), n = esc(a.equipo);
+  let t = a.tipo === 'excursion' ? (q && q.sobre_desde ? n + ' lleva ' + dur(ahoraSrv() - q.sobre_desde) + ' sobre el límite' : n + ' estuvo sobre el límite')
+    : a.tipo === 'deriva' ? n + (q && q.pendiente_c_dia ? ' sube ' + fmt(q.pendiente_c_dia) + ' °C por día' : ' sube de forma sostenida')
+    : q && q.reportando ? n + ' volvió a reportar · alerta pendiente de atención'
+    : n + ' no reporta' + (q && q.ts ? ' desde las ' + hhmm(q.ts) : '');
+  return t + (a.accion_ts ? ' · acción registrada, esperando recuperación' : a.recibida_ts ? ' · recibida' : a.escalada ? ' · escalada' : '');
+}
+function vInicio() {
+  const e = S.estado; if (!e) return hdr() + cargando();
+  let h = hdr() + pagina('Panel de equipos', 'El estado de tu cadena de frío, en un solo lugar.');
+  const ab = e.alertas_abiertas;
+  if (ab.length) {
+    const critica = ab.some(a => a.tipo === 'excursion'), pendientes = ab.filter(a => !a.accion_ts).length;
+    const titulo = pendientes ? 'Hay equipos que necesitan atención' : 'La recuperación aún no está confirmada';
+    const orden = {excursion: 0, sin_datos: 1, deriva: 2};
+    h += '<section class="ban attention ' + (critica ? 'bad' : 'warn') + '" aria-labelledby="attention-title">' +
+      '<div class="attention-head"><span class="attention-icon">' + icono('alertas') + '</span><div><span class="attention-label">' + (critica ? 'Alerta de temperatura' : 'Revisión necesaria') + '</span><h2 id="attention-title">' + titulo + '</h2><p>' +
+      (pendientes ? 'Revisa el problema, confirma la recepción y registra qué hiciste.' : 'Las acciones están registradas. Las alertas seguirán abiertas hasta verificar la recuperación.') + '</p></div><span class="attention-count">' + ab.length + (ab.length === 1 ? ' pendiente' : ' pendientes') + '</span></div>' +
+      [...ab].sort((a, b) => orden[a.tipo] - orden[b.tipo]).map(a => '<div class="ban-r attention-row ' + (a.tipo === 'excursion' ? 'bad' : 'warn') + '"><div class="attention-copy"><span class="attention-type">' + icono(a.tipo) + CORTO[a.tipo] + '</span><h3>' + esc(a.equipo) + '</h3><p>' + resumen(a) + '</p></div><button class="ver attention-action" onclick="verAlerta(' + a.id + ')" aria-label="' + (a.accion_ts ? 'Ver seguimiento de ' : 'Atender alerta de ') + esc(a.equipo) + '">' + (a.accion_ts ? 'Ver seguimiento' : 'Atender alerta') + icono('arrow') + '</button></div>').join('') + '</section>';
+  }
+  h += '<div class="secc"><h2>Mis equipos <span class="count">' + e.equipos.length + '</span></h2><span class="mut" id="act">Actualizado hace ' + dur((Date.now() - S.tras) / 1000) + '</span></div>';
+  h += '<div class="eqg">';
+  [...e.equipos].sort((a, b) => RANGO[pillEq(a)[0]] - RANGO[pillEq(b)[0]]).forEach(q => {
+    const [c, t] = pillEq(q);
+    h += '<button class="eqc' + (q.estado === 'excursion' ? ' alerta' : '') + '" onclick="' + (q.alerta_id ? 'verAlerta(' + q.alerta_id + ')' : 'verEq(' + q.id + ')') + '">' +
+      '<span class="eq-head"><span class="equipment-icon">' + icono('excursion') + '</span><span class="eqn">' + esc(q.nombre) + '</span>' + icono('arrow') + '</span>' +
+      '<span class="eq-reading"><span class="eqt num ' + tempClase(q) + '">' + tempTxt(q) + '</span><span class="pill ' + c + '">' + t + '</span></span>' +
+      '<span class="eqs">' + subTxt(q) + '</span></button>';
+  });
+  return h + '</div>';
+}
+
+// Detalle de una alerta
+async function verAlerta(id) {
+  S.alertaId = id; S.det = null; S.lect = null; S.serieA = null; S.abierta = null; go('alerta');
+  await cargarAlerta();
+}
+async function cargarAlerta() {
+  const id = S.alertaId;
+  try {
+    const d = await api('/alertas/' + id);
+    const [l, s] = await Promise.all([api('/equipos/' + d.equipo_id + '/lecturas?minutos=120'),
+      d.tipo === 'deriva' ? api('/equipos/' + d.equipo_id + '/serie?horas=24') : null]);
+    if (S.alertaId !== id) return;
+    S.det = d; S.lect = l; S.serieA = s;
+    if (S.abierta !== id && d.estado === 'abierta' && S.yo.rol !== 'lectura') {   // marca cuándo se abrió, para medir los 90 s
+      S.abierta = id; api('/alertas/' + id + '/abrir', {method: 'POST'}).catch(() => {});
+    }
+  } catch (e) { toast(e.message); }
+  if (S.view === 'alerta') render(true);
+}
+function subAlerta(d, q) {
+  if (d.estado !== 'abierta') return 'Alerta de las ' + hhmm(d.creada) + ' · cerrada a las ' + hhmm(d.resuelta_ts || d.confirmada_ts);
+  if (d.tipo === 'excursion') return !q || !vigente(q) ? 'Sin datos recientes para verificar la recuperación.' : q.sobre_desde ? 'Sobre el límite desde las ' + hhmm(q.sobre_desde) + ' (' + dur(ahoraSrv() - q.sobre_desde) + ')' : 'Dentro del rango. Verificando ' + d.recuperacion_min + ' min de estabilidad.';
+  if (d.tipo === 'deriva') return (q && q.pendiente_c_dia ? 'Sube ' + fmt(q.pendiente_c_dia) + ' °C por día · ' : '') + 'aviso de las ' + hhmm(d.creada);
+  return q && q.ts && !q.reportando ? 'Sin datos desde las ' + hhmm(q.ts) + ' (' + dur(ahoraSrv() - q.ts) + ')' : 'El nodo volvió a reportar. Alerta de las ' + hhmm(d.creada);
+}
+const blk = (t, txt) => '<div class="blk"><b>' + t + '</b><div>' + txt + '</div></div>';
+function avisosHtml(d) {
+  const lin = a => esc(a.nombre) + ' (' + esc(a.rol) + ') · ' + (a.canales.length ? canales(a.canales) : 'no se pudo enviar') +
+    (a.fallidos.length ? ' · falló ' + canales(a.fallidos) : '') + ' · ' + hhmm(a.ts);
+  const ini = d.avisos.filter(a => a.tipo === 'inicial'), esca = d.avisos.filter(a => a.tipo === 'escalamiento');
+  let h = blk('Aviso enviado', ini.length ? ini.map(lin).join('<br>') : 'No había responsables con un canal activo.');
+  if (esca.length) h += blk('Escalada a los ' + Math.round((d.escala_ts - d.creada) / 60) + ' min', esca.map(lin).join('<br>'));
+  const persistentes = d.avisos.filter(a => a.tipo === 'persistencia');
+  if (persistentes.length) h += blk('Aviso por problema persistente', persistentes.map(lin).join('<br>'));
+  if (d.estado === 'resuelta') h += blk('Recuperación verificada', 'Se verificaron ' + esc(d.recuperacion_texto) + '. Cierre automático a las ' + hhmm(d.resuelta_ts) + '.');
+  if (d.estado === 'recuperada') h += blk('Cierre automático', 'El nodo volvió a enviar lecturas recientes. Cerrada por el sistema a las ' + hhmm(d.confirmada_ts) + '.');
+  else if (d.accion_ts || (d.estado === 'confirmada')) h += blk('Acción registrada' + (d.estado === 'abierta' ? ' · esperando recuperación' : ''), 'Causa: ' + esc(d.causa) + '. ' + d.acciones.map(esc).join(', ') + '.' +
+    (d.nota ? '<br>Nota: ' + esc(d.nota) : '') + '<br>' + hhmm(d.confirmada_ts) + (d.t_conf_s !== null ? ' · en ' + d.t_conf_s + ' s' : ''));
+  else if (d.estado === 'resuelta') h += blk('Registro', 'La temperatura se recuperó sin una acción registrada.');
+  else if (d.recibida_ts) h += blk('Recepción confirmada', esc(d.recibida_por) + ' · ' + hhmm(d.recibida_ts) + '. Falta registrar la acción correctiva.');
+  else if (d.escalada) h += blk('Sin confirmar', 'Ya se avisó a todos los responsables. Confirme la recepción.');
+  else h += blk('Pendiente de confirmación', 'Si no confirma antes de las ' + hhmm(d.escala_ts) + ', se avisa a ' + esc(lista(d.escala_a)) +
+    '. <span class="cd num" data-fin="' + d.escala_ts + '"></span>');
+  return h;
+}
+function vAlerta() {
+  const d = S.det; let h = atras('Volver al panel', "go('inicio')");
+  if (!d) return h + cargando();
+  const q = eqDe(d.equipo_id), abierta = d.estado === 'abierta';
+  h += '<span class="tag ' + (abierta ? TONO[d.tipo] : 'ok') + '">' + (abierta ? ETQ[d.tipo] : 'CERRADA · ' + CORTO[d.tipo].toUpperCase()) + '</span>' +
+    '<h1>' + esc(d.equipo) + '</h1><div class="sub">' + subAlerta(d, q) + '</div>';
+  h += '<div class="det"><div>' + tempGrande(q, q && vigente(q) && abierta && d.tipo === 'deriva' ? 'c-warn' : null);
+  h += '<div class="card"><div class="ct">' + (d.tipo === 'deriva' ? 'Últimas 24 horas, media por hora' : 'Últimas 2 horas') + '</div>' +
+    (d.tipo === 'deriva' ? grafSerie(S.serieA, 'Temperatura media por hora de las últimas 24 horas') : graf2h(S.lect)) + '</div></div><div>';
+  h += '<div class="card">' + avisosHtml(d) + '</div>';
+  if (abierta && d.accion_ts) h += '<p class="mut">La acción quedó registrada. La alerta seguirá activa hasta verificar la recuperación de temperatura.</p>';
+  else if (abierta && S.yo.rol !== 'lectura') {
+    h += '<div class="acciones">' + (d.recibida_ts ? '' : '<button class="btn" onclick="recibirAlerta()">Confirmar recepción</button>') +
+      '<button class="btn ' + (d.recibida_ts ? '' : 'sec') + '" onclick="iniciarAccion()">Registrar acción correctiva</button></div>';
+  } else if (abierta) h += '<p class="mut">Su rol permite ver las alertas, pero no confirmarlas.</p>';
+  return h + '</div></div>';
+}
+async function recibirAlerta() {
+  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento.'); await refrescar(); render(true); }
+  catch (e) { toast(e.message); }
+}
+
+// Registro de la acción correctiva (catálogo cerrado + nota corta opcional)
+async function iniciarAccion() {
+  try { S.cat = S.cat || await api('/catalogo'); } catch (e) { return toast(e.message); }
+  S.step = 1; S.causa = null; S.acc = []; S.nota = ''; S.t0 = Date.now(); go('accion');
+}
+function vAccion() {
+  const d = S.det; if (!d) return atras('Volver al panel', "go('inicio')");
+  const el = Math.floor((Date.now() - S.t0) / 1000);
+  let h = atras('Volver a la alerta', "go('alerta')") +
+    '<div class="paso"><span>Paso ' + S.step + ' de 3 · ' + esc(d.equipo) + '</span><span id="tl" class="mut num">' + el + ' s</span></div>' +
+    '<div class="timer" aria-hidden="true"><i id="tb"></i></div>';
+  if (S.step === 1) h += '<h2 class="q">¿Qué pasó?</h2>' + S.cat.causas.map((c, i) => '<button class="opt' + (S.causa === c ? ' sel' : '') + '" onclick="pickCausa(' + i + ')">' + esc(c) + '</button>').join('');
+  else if (S.step === 2) h += '<h2 class="q">¿Qué hizo?</h2><p class="mut" style="margin-top:-6px">Puede elegir más de una.</p>' +
+    S.cat.acciones.map((c, i) => '<button class="opt multi' + (S.acc.includes(c) ? ' sel' : '') + '" aria-pressed="' + S.acc.includes(c) + '" onclick="pickAcc(' + i + ')">' + esc(c) + '</button>').join('') +
+    '<button class="btn" ' + (S.acc.length ? '' : 'disabled') + ' onclick="S.step=3;render()">Siguiente</button><button class="btn sec" onclick="S.step=1;render()">Atrás</button>';
+  else h += '<h2 class="q">Revise y confirme</h2><div class="card">' + blk('Causa', esc(S.causa)) + blk('Acciones', S.acc.map(esc).join(', ')) + '</div>' +
+    '<label for="nota" class="mut">Nota (opcional)</label><input id="nota" class="campo" maxlength="140" value="' + esc(S.nota) + '" oninput="S.nota=this.value" placeholder="Máximo 140 caracteres">' +
+    '<p class="mut">Se guarda su rol, la hora, lo elegido y la nota. Sin fotos ni ubicación.</p>' +
+    '<button class="btn" onclick="confirmarAccion()">Registrar acción</button><button class="btn sec" onclick="S.step=2;render()">Atrás</button>';
+  return '<div class="angosto">' + h + '</div>';
+}
+function pickCausa(i) { S.causa = S.cat.causas[i]; S.step = 2; render(); }
+function pickAcc(i) { const c = S.cat.acciones[i], k = S.acc.indexOf(c); if (k >= 0) S.acc.splice(k, 1); else S.acc.push(c); render(true); }
+async function confirmarAccion() {
+  try {
+    S.conf = await api('/alertas/' + S.alertaId + '/confirmar', {method: 'POST', body: JSON.stringify({causa: S.causa, acciones: S.acc, nota: S.nota.trim() || null})});
+    await refrescar(); go('listo');
+  } catch (e) { toast(e.message); }
+}
+function vListo() {
+  const t = S.conf.t_conf_s, ok = t !== null && t <= 90;
+  return '<div class="angosto"><div class="card" style="text-align:center;margin-top:24px;padding:28px 18px"><div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 style="margin-top:6px">Acción registrada</h1>' +
+    (t !== null ? '<div class="bt num" style="font-size:38px;margin:10px 0">' + t + ' s</div><span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'Dentro de la meta de 90 s' : 'Sobre la meta de 90 s') + '</span>' : '') +
+    '<p class="mut">' + (S.conf.estado === 'abierta' ? 'La acción quedó en la bitácora. La alerta sigue activa hasta verificar ' + esc(S.conf.recuperacion_texto) + '.' : 'Se cerró la alerta y quedó en la bitácora.') + '</p></div>' +
+    '<button class="btn" onclick="go(\'inicio\')">Volver al panel</button><button class="btn sec" onclick="go(\'historial\')">Ver el historial</button></div>';
+}
+
+// Detalle de un equipo sin alerta
+async function verEq(id) { S.eqSel = id; S.lectE = null; S.serie = null; go('equipo'); await cargarEq(); }
+async function cargarEq() {
+  const id = S.eqSel;
+  try {
+    const [l, s] = await Promise.all([api('/equipos/' + id + '/lecturas?minutos=120'), api('/equipos/' + id + '/serie?horas=' + S.rango)]);
+    if (S.eqSel !== id) return; S.lectE = l; S.serie = s;
+  } catch (e) { toast(e.message); }
+  if (S.view === 'equipo') render(true);
+}
+function rango(h) { S.rango = h; S.serie = null; render(true); cargarEq(); }
+function vEquipo() {
+  const q = eqDe(S.eqSel); let h = atras('Volver al panel', "go('inicio')");
+  if (!q) return h + cargando();
+  const [c, t] = pillEq(q), s = S.serie;
+  h += '<span class="tag ' + c + '">' + t.toUpperCase() + '</span><h1>' + esc(q.nombre) + '</h1><div class="sub">' + subTxt(q) + '</div>' + tempGrande(q);
+  h += '<div class="det"><div><div class="card"><div class="ct">Últimas 2 horas</div>' + graf2h(S.lectE) + '</div>';
+  h += '<div class="card"><div class="row" style="margin-bottom:10px"><div class="ct" style="margin:0">Media por hora</div><div class="seg" role="group" aria-label="Período">' +
+    '<button class="' + (S.rango === 24 ? 'on' : '') + '" aria-pressed="' + (S.rango === 24) + '" onclick="rango(24)">24 h</button>' +
+    '<button class="' + (S.rango === 168 ? 'on' : '') + '" aria-pressed="' + (S.rango === 168) + '" onclick="rango(168)">7 días</button></div></div>' +
+    grafSerie(s, 'Temperatura media por hora') + '</div></div><div>';
+  if (s) {
+    h += '<div class="card"><div class="ct">Tendencia de temperatura</div>';
+    if (s.linea_base_lista) {
+      const S1 = s.puntos.length ? s.puntos[s.puntos.length - 1].S : 0;
+      h += '<p class="trend-title">' + (s.alarma ? 'La temperatura está subiendo' : 'Sin señales de subida sostenida') + '</p>' +
+        '<p class="mut">' + (s.alarma && s.horas_al_limite ? 'Al ritmo actual llegaría al límite en unas ' + Math.round(s.horas_al_limite) + ' h. ' : '') +
+        'Temperatura habitual: <strong>' + fmt(s.mu) + ' °C</strong>.</p>' +
+        '<details class="technical"><summary>Ver detalle del análisis</summary><p class="mut">Detección temprana con CUSUM. Variación habitual: ± ' + fmt(s.sd, 2) + ' °C.</p>' +
+        '<div class="row mut"><span>Suma acumulada</span><span class="num">' + fmt(S1, 2) + ' de ' + fmt(s.h, 2) + '</span></div>' +
+        '<div class="barra"><i style="width:' + Math.min(100, S1 / s.h * 100) + '%;' + (s.alarma ? 'background:var(--warn)' : '') + '"></i></div>' +
+        '</details>';
+    } else {
+      h += '<p class="mut" style="margin:0">Aprendiendo lo normal de este equipo: ' + s.horas_disponibles + ' de ' + s.horas_base + ' horas.</p>' +
+        '<div class="barra"><i style="width:' + Math.min(100, s.horas_disponibles / s.horas_base * 100) + '%"></i></div>';
+    }
+    h += '</div>';
+  }
+  return h + '</div></div>';
+}
+
+// Alertas
+const estadoAlerta = a => a.estado === 'recuperada' ? ['ok', 'Cierre automático · conexión restablecida']
+  : a.estado === 'resuelta' ? ['ok', 'Resuelta · temperatura recuperada']
+  : a.estado !== 'abierta' ? ['ok', 'Cerrada · ' + esc(a.causa) + (a.t_conf_s !== null ? ' · ' + a.t_conf_s + ' s' : '')]
+  : a.accion_ts ? ['bad', a.persistencia_ts ? 'Problema persistente · responsables avisados' : 'Acción registrada · esperando recuperación']
+  : a.recibida_ts ? ['warn', 'Recibida, falta la acción'] : a.escalada ? ['bad', 'Escalada, sin confirmar'] : ['bad', 'Sin confirmar'];
+async function vAlertas() {
+  const l = await api('/alertas'), act = l.filter(a => a.estado === 'abierta'), cer = l.filter(a => a.estado !== 'abierta');
+  const item = a => {
+    const [c, t] = estadoAlerta(a);
+    return '<button class="card item ' + (a.estado === 'abierta' ? 'is-open' : 'is-closed') + '" onclick="verAlerta(' + a.id + ')">' +
+      '<span class="alert-body"><span class="alert-meta"><span class="alert-type ' + (a.estado === 'abierta' ? TONO[a.tipo] : 'gray') + '">' + icono(a.tipo) + CORTO[a.tipo] + '</span><span class="alert-date num">' + fecha(a.creada) + '</span></span>' +
+      '<span class="it-t">' + esc(a.equipo) + '</span><span class="alert-description">' + esc(a.mensaje) + '</span></span>' +
+      '<span class="alert-footer"><span class="status-text ' + c + '"><span class="status-dot"></span>' + t + '</span><span class="alert-link">Ver detalle ' + icono('arrow') + '</span></span></button>';
+  };
+  return hdr() + pagina('Alertas', 'Revisa lo que necesita atención y el seguimiento de cada equipo.') +
+    '<section class="alert-section"><div class="section-heading"><h2>Necesitan atención <span class="count">' + act.length + '</span></h2><p>Confirma la recepción y registra la acción realizada.</p></div>' +
+    (act.length ? '<div class="lst">' + act.map(item).join('') + '</div>' : '<div class="card vacio">Todo al día. No hay alertas activas.</div>') + '</section>' +
+    '<section class="alert-section"><div class="section-heading"><h2>Resueltas <span class="count">' + cer.length + '</span></h2><p>' + (cer.length > 30 ? 'Las 30 alertas cerradas más recientes.' : 'Acciones registradas y conexiones recuperadas automáticamente.') + '</p></div>' +
+    (cer.length ? '<div class="lst">' + cer.slice(0, 30).map(item).join('') + '</div>' : '<div class="card vacio">Todavía no hay alertas cerradas.</div>') + '</section>';
+}
+
+// Local y cuenta
+async function vLocal() {
+  const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno', e = S.estado;
+  if (y.requiere_dos_pasos) return pagina('Protege tu cuenta', 'Activa la verificación en dos pasos para administrar tu local.') + seguridadHtml(y) + '<button class="btn sec" onclick="salir()">Cerrar sesión</button>';
+  let h = hdr() + pagina('Mi local', 'Cuenta, reglas de monitoreo y preferencias de avisos.') + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
+    '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
+    '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
+  if (dueno) h += seguridadHtml(y) + administracionHtml(e);
+  h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min</span></div>').join('') +
+    (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button></details>').join('')
+      : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
+  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
+    '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
+  h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
+    blk('Mis datos', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
+  if (S.salud && S.salud.demo) {
+    const ob = await api('/dev/outbox').catch(() => []);
+    h += '<h2 class="titulo">Mensajes enviados (demostración)</h2><div class="card"><p class="mut" style="margin-top:0">En demostración los avisos no salen: se guardan aquí.</p>' +
+      (ob.length ? ob.slice(0, 8).map(m => '<div class="msg"><div class="row"><span class="pill ' + (m.canal === 'whatsapp' ? 'ok' : 'gray') + '" style="margin:0">' + (m.canal === 'whatsapp' ? 'WhatsApp' : m.canal === 'sms' ? 'SMS' : 'Correo') + '</span><span class="mut">' + esc(m.destino) + '</span></div><p>' + esc(m.texto) + '</p></div>').join('') : '<div class="vacio">Sin mensajes.</div>') + '</div>';
+  }
+  return h + '</div>';
+}
+async function guardarTol() {
+  const t = +document.getElementById('tol').value;
+  try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + ' min guardada'); render(); }
+  catch (e) { toast(e.message); }
+}
+async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
+
+// Navegación y dibujo
+function pintarNav() {
+  const n = S.estado ? S.estado.alertas_abiertas.length : 0;
+  const html = !S.yo ? '' : '<div class="nav-brand"><div class="brand">Nevvera</div><span>CADENA DE FRÍO</span></div><div class="nav-label">MI LOCAL</div><div class="nav-items">' +
+    [['inicio', 'Panel'], ['alertas', 'Alertas'], ['historial', 'Historial'], ['local', 'Local']]
+    .map(([v, t]) => '<button class="' + (S.tab === v ? 'on' : '') + '" ' + (S.tab === v ? 'aria-current="page" ' : '') + 'onclick="go(\'' + v + '\')">' + icono(v) + '<span>' + t + '</span>' +
+      (v === 'alertas' && n ? '<span class="badge" aria-label="' + n + ' activas">' + n + '</span>' : '') + '</button>').join('') +
+    '</div><div class="nav-footer"><span class="nav-mark">' + icono('excursion') + '</span><div><b>Cada grado importa.</b><span>Monitoreo de la cadena de frío</span></div></div>';
+  const nav = document.getElementById('nav');
+  if (nav.dataset.view !== S.tab || nav.dataset.html !== html) { nav.innerHTML = html; nav.dataset.view = S.tab; nav.dataset.html = html; }
+}
+const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal};
+let dibujo = 0;
+async function render(suave) {
+  const version = ++dibujo;
+  const main = document.getElementById('main');
+  pintarNav();
+  pintarConexion();
+  document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
+  if (!S.yo) { main.innerHTML = vLogin(); return; }
+  const top = main.scrollTop, v = S.view, activo = document.activeElement, foco = activo && activo.id;
+  const accionFoco = main.contains(activo) && activo.getAttribute('onclick');
+  const detalles = [...main.querySelectorAll('details')].map(d => d.open);
+  let html;
+  try { html = await VISTAS[v](); } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
+  if (v !== S.view || version !== dibujo || !S.yo) return;
+  main.innerHTML = html;
+  pintarCuenta();
+  if (suave) { main.scrollTop = top; main.querySelectorAll('details').forEach((d, i) => { d.open = !!detalles[i]; }); }
+  if (foco) { const el = document.getElementById(foco); if (el) el.focus({preventScroll: true}); }
+  else if (suave && accionFoco) { const el = [...main.querySelectorAll('[onclick]')].find(e => e.getAttribute('onclick') === accionFoco); if (el) el.focus({preventScroll: true}); }
+  tic();
+}
+
+// Contadores que se actualizan cada segundo sin redibujar
+function tic() {
+  pintarConexion();
+  const a = document.getElementById('act'); if (a) a.textContent = 'Actualizado hace ' + dur((Date.now() - S.tras) / 1000);
+  document.querySelectorAll('.cd').forEach(e => { const r = Math.max(0, Math.round(+e.dataset.fin - ahoraSrv())); e.textContent = r ? '(quedan ' + pad(Math.floor(r / 60)) + ':' + pad(r % 60) + ')' : ''; });
+  if (S.view === 'accion' && S.t0) {
+    const el = Math.floor((Date.now() - S.t0) / 1000), tb = document.getElementById('tb'), tl = document.getElementById('tl');
+    if (tb) { tb.style.width = Math.min(100, el / 90 * 100) + '%'; tb.style.background = el > 90 ? 'var(--bad)' : el > 60 ? 'var(--warn)' : 'var(--ok)'; }
+    if (tl) tl.textContent = el + ' s de 90 s';
+  }
+}
+setInterval(tic, 1000);
+setInterval(() => {
+  if (!S.yo) return;
+  refrescar();
+  if (S.view === 'alerta') cargarAlerta();
+  if (S.view === 'equipo') cargarEq();
+}, 5000);
+
+(async function () {
+  try { S.salud = await (await fetch('/api/salud')).json(); } catch (e) {}
+  // Solo en modo demostración: #demo/clave/vista[/id] abre directo esa pantalla (sirve para capturas)
+  const m = location.hash.match(/^#demo\/([\w-]+)\/(\w+)(?:\/(\d+))?$/);
+  if (m && S.salud && S.salud.demo) localStorage.setItem(CLAVE, m[1]);
+  if (localStorage.getItem(CLAVE)) { try { S.yo = await api('/yo'); await refrescar(); } catch (e) {} }
+  if (S.yo?.requiere_dos_pasos) return go('local');
+  if (m && S.yo && S.salud.demo) {
+    const v = {confirmar: 'alerta', bitacora: 'historial', reportes: 'historial', ajustes: 'local'}[m[2]] || m[2];
+    if (v === 'alerta') { const a = +m[3] || (S.estado.alertas_abiertas[0] || {}).id; if (a) return verAlerta(a); }
+    else if (v === 'equipo') return verEq(+m[3] || 3);
+    else if (VISTAS[v]) { S.view = v; if (TABS.includes(v)) S.tab = v; }
+  }
+  render();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
