@@ -84,10 +84,14 @@ class Entorno:
 
 @pytest.fixture
 def env(tmp_path):
-    return Entorno(tmp_path)
+    e = Entorno(tmp_path)
+    yield e
+    e.app.state.engine.dispose()        # libera las conexiones, sin esto PostgreSQL llega al máximo de clientes
 
 
 @pytest.fixture
 def env_corto(tmp_path):
     """Línea base de 24 horas, para pruebas de deriva más rápidas."""
-    return Entorno(tmp_path, base_horas=24)
+    e = Entorno(tmp_path, base_horas=24)
+    yield e
+    e.app.state.engine.dispose()
