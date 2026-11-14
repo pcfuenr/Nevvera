@@ -2,285 +2,642 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nevvera Panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nevvera</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#0e6f87">
 <style>
 :root{
-  --teal:#0f7490; --teal-d:#0b5a70; --lav:#cfdbfc; --lav-l:#eef2ff; --ink:#1a1f2b; --mut:#5b6475;
-  --line:#d7dbe4; --bg:#f7f8fd; --card:#ffffff; --ok:#15803d; --ok-bg:#dcfce7;
-  --warn:#b45309; --warn-bg:#fef3c7; --bad:#b91c1c; --bad-bg:#fee2e2; --gray:#475569; --gray-bg:#e2e8f0;
+  --bg:#f3f6f7; --card:#fff; --line:#d5dee1; --ink:#0e2a33; --mut:#4a5f66; --brand:#0b6e8a;
+  --teal:#0b6e8a; --teal-d:#085a71; --teal-l:#e3f1f5; --bar:#8cc3d3;
+  --bad:#b42318; --bad-bg:#fdecea; --bad-line:#f3b8b2;
+  --warn:#8a4b00; --warn-bg:#fff1db; --warn-line:#f0d49e;
+  --ok:#17663a; --ok-bg:#e5f3ea; --gray:#4a5f66; --gray-bg:#e3e9eb; --gray-line:#c9d4d8;
+  --r:16px;
 }
 *{box-sizing:border-box}
-html,body{margin:0}
-body{font-family:Calibri,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.35}
-button{font:inherit;cursor:pointer}
-.top{background:var(--teal);color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.top b{font-size:19px;letter-spacing:.5px}
-.top small{display:block;opacity:.9;font-size:12px}
-.chip{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
-.chip.ok{background:var(--ok-bg);color:var(--ok)} .chip.warn{background:var(--warn-bg);color:var(--warn)}
-.chip.bad{background:var(--bad-bg);color:var(--bad)} .chip.gray{background:var(--gray-bg);color:var(--gray)}
-.chip.lav{background:var(--lav);color:#1e3a8a}
-.rolebtn{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:999px;padding:4px 10px;font-size:12px}
-.sample{background:var(--warn-bg);color:var(--warn);font-size:11.5px;text-align:center;padding:3px 8px}
-.main{flex:1;overflow-y:auto;padding:12px 12px 16px;background:var(--bg)}
-.nav{display:flex;border-top:1px solid var(--line);background:#fff}
-.nav button{flex:1;border:0;background:none;padding:9px 2px 8px;font-size:12.5px;color:var(--mut);font-weight:600}
-.nav button.on{color:var(--teal);box-shadow:inset 0 3px 0 var(--teal)}
-.nav span{display:block;font-size:19px;line-height:1.1}
-h2{font-size:18px;margin:6px 0 8px}
-h3{font-size:15px;margin:14px 0 6px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-bottom:10px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.eq{width:100%;text-align:left;display:block}
-.eq .t{font-size:26px;font-weight:700}
-.eq .n{font-weight:700}
-.mut{color:var(--mut);font-size:13px}
-.banner{border-radius:12px;padding:11px 12px;margin-bottom:10px;border:1px solid}
-.banner.bad{background:var(--bad-bg);border-color:#fca5a5}
-.banner.warn{background:var(--warn-bg);border-color:#fcd34d}
-.banner.gray{background:var(--gray-bg);border-color:#94a3b8}
-.btn{display:block;width:100%;border:0;border-radius:10px;padding:12px;font-weight:700;background:var(--teal);color:#fff;margin-top:8px}
-.btn.sec{background:#fff;color:var(--teal);border:2px solid var(--teal)}
-.btn.bad{background:var(--bad)}
-.btn:disabled{background:#cbd5e1;color:#64748b;cursor:not-allowed}
-.btn.sm{display:inline-block;width:auto;padding:7px 12px;font-size:14px;margin:4px 4px 0 0}
-.opt{display:block;width:100%;text-align:left;background:#fff;border:2px solid var(--line);border-radius:10px;padding:13px;margin-bottom:8px;font-weight:600;font-size:16px}
-.opt.sel{border-color:var(--teal);background:var(--lav-l)}
-.timer{height:10px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:4px 0 2px}
+html,body{margin:0;height:100%}
+body{font-family:Inter,"Segoe UI",Roboto,system-ui,-apple-system,sans-serif;background:#d8dfe3;color:var(--ink);font-size:16px;line-height:1.4;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.app{position:relative;max-width:440px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg)}
+.main{flex:1;overflow-y:auto;padding:24px 20px}
+.num{font-variant-numeric:tabular-nums}
+.mut{color:var(--mut);font-size:14px}
+
+/* Encabezado */
+.hdr{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.brand{display:flex;align-items:center;gap:10px;font-size:22px;line-height:30px;font-weight:700;color:var(--ink);letter-spacing:-.4px}
+.brand::before{content:"";flex:none;width:32px;height:32px;border-radius:8px;background:url(icon.svg) center/contain no-repeat}
+.loc{font-size:13px;font-weight:600;color:var(--mut);margin-top:4px}
+.avatar{flex:none;width:52px;height:52px;border-radius:50%;background:var(--teal-l);color:var(--teal-d);font-weight:700;font-size:18px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 0 0 1px var(--line)}
+.avatar.lg{width:56px;height:56px;font-size:18px}
+
+/* Aviso de alertas activas */
+.ban{border-radius:14px;padding:14px 16px;margin-bottom:16px;border:1px solid}
+.ban.bad{background:var(--bad-bg);border-color:var(--bad-line)} .ban.warn{background:var(--warn-bg);border-color:var(--warn-line)} .ban.gray{background:var(--gray-bg);border-color:var(--gray-line)}
+.ban-t{font-weight:700;font-size:17px}
+.ban.bad .ban-t{color:var(--bad)} .ban.warn .ban-t{color:var(--warn)} .ban.gray .ban-t{color:var(--gray)}
+.ban-r{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:4px}
+.ban-r + .ban-r{margin-top:10px;padding-top:10px;border-top:1px solid rgba(0,0,0,.08)}
+.ban-r p{margin:0;font-size:14px;color:var(--ink)}
+.ver{flex:none;color:#fff;font-weight:600;font-size:14px;border-radius:10px;padding:10px 14px;background:var(--bad)}
+.ban.warn .ver{background:var(--warn)} .ban.gray .ver{background:var(--gray)}
+
+/* Lista de equipos */
+.secc{display:flex;align-items:baseline;justify-content:space-between;margin:0 0 12px}
+.secc h2{font-size:17px;font-weight:600;margin:0}
+.secc .mut{font-size:13px}
+.eqc{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:80px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:10px}
+.eqc.alerta{border:2px solid var(--bad);padding:13px 15px}
+/* Tarjeta en cuadrícula 2x2: nombre y temperatura en la misma línea base; subtítulo y etiqueta centrados entre sí */
+.eqc{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;row-gap:6px;align-content:center}
+.eqc > div{display:contents}
+.eqc .eqn{grid-column:1;grid-row:1;align-self:baseline}
+.eqc .eqt{grid-column:2;grid-row:1;align-self:baseline;text-align:right;line-height:1.15}
+.eqc .eqs{grid-column:1;grid-row:2;align-self:center;margin:0}
+.eqc .pill{grid-column:2;grid-row:2;align-self:center;justify-self:end;margin:0}
+.eqn{font-weight:600;font-size:17px}
+.eqs{font-size:13.5px;color:var(--mut);margin-top:6px}
+.eqr{text-align:right;flex:none}
+.eqt{font-size:24px;font-weight:700;white-space:nowrap}
+.pill{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:600;margin-top:6px;white-space:nowrap}
+.ok{--c:var(--ok);--cb:var(--ok-bg)} .warn{--c:var(--warn);--cb:var(--warn-bg)} .bad{--c:var(--bad);--cb:var(--bad-bg)} .gray{--c:var(--gray);--cb:var(--gray-bg)}
+.pill,.tag{background:var(--cb);color:var(--c)}
+.c-bad{color:var(--bad)} .c-warn{color:var(--warn)} .c-mut{color:var(--mut)}
+.teal{--c:var(--teal);--cb:var(--teal-l)}
+
+/* Detalle */
+.back{color:var(--teal);font-size:14.5px;font-weight:500;margin-bottom:16px}
+.tag{display:inline-block;border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600}
+h1{font-size:26px;margin:12px 0 4px;letter-spacing:-.3px}
+.sub{color:var(--mut);font-size:14.5px}
+.big{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;margin:16px 0}
+.bt{font-size:50px;font-weight:800;letter-spacing:-1.5px;line-height:1}
+.bl{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:16px}
+.ct{font-weight:600;font-size:14px;color:var(--mut);margin-bottom:12px}
+.blk + .blk{margin-top:12px}
+.blk b{display:block;font-size:14.5px;font-weight:600}
+.blk div{color:var(--mut);font-size:14.5px;margin-top:2px}
+.acciones{position:sticky;bottom:-24px;padding:16px 0 6px;background:linear-gradient(rgba(238,242,244,0),var(--bg) 16px)}
+.btn{display:block;width:100%;background:var(--teal);color:#fff;font-weight:700;font-size:16.5px;border-radius:12px;padding:15px 20px;margin-top:16px;text-align:center}
+.btn:hover{background:var(--teal-d)}
+.btn.sec{background:#fff;color:var(--teal);border:1.5px solid var(--teal);padding:13.5px 18.5px}
+.btns{display:flex;gap:10px;margin-top:4px}
+.btns .btn{margin-top:0}
+.btns .btn.sec{width:auto;flex:none}
+.btn.sec:hover{background:var(--teal-l)}
+.btn:disabled{background:#c5d0d5;color:#5b6a72;cursor:not-allowed;border-color:transparent}
+.btn.sm{display:inline-block;width:auto;padding:9px 14px;font-size:14px;margin:10px 0 0}
+.vacio{color:var(--mut);font-size:14px;padding:18px 0;text-align:center}
+.seg{display:inline-flex;gap:4px;background:var(--gray-bg);border-radius:12px;padding:4px}
+.seg button{padding:7px 14px;border-radius:9px;font-size:14px;font-weight:500;color:var(--mut)}
+.seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.barra{height:8px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:8px 0 6px}
+.barra i{display:block;height:100%;background:var(--teal)}
+
+/* Gráficos */
+.graf{width:100%;height:auto;display:block}
+.b-ok{fill:var(--bar)} .b-bad{fill:var(--bad)}
+.lim{stroke:var(--ink);stroke-opacity:.6;stroke-width:1.5}
+.ax{font-size:12px;fill:var(--mut)} .lg{fill:var(--ink);font-weight:500}
+
+/* Registro de la acción */
+.paso{display:flex;justify-content:space-between;font-size:14px;font-weight:600}
+.timer{height:8px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:8px 0 16px}
 .timer i{display:block;height:100%;background:var(--ok);width:0}
-.log{font-size:13px;border-left:3px solid var(--teal);padding:4px 0 4px 9px;margin:0 0 9px}
-.log.broken{border-color:var(--bad);background:var(--bad-bg)}
+h2.q{font-size:21px;margin:0 0 12px}
+.opt{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:15px 16px;margin-bottom:10px;font-size:15px;font-weight:500}
+.opt::before{content:"";flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:50%;border:1.5px solid #9aabb1;background:#fff}
+.opt.multi::before{border-radius:6px}
+.opt.sel{border:1.5px solid var(--teal);background:var(--teal-l);padding:14.5px 15.5px}
+.opt.sel::before{border:6px solid var(--teal)}
+.opt.multi.sel::before{border:0;background:var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/14px no-repeat}
+.campo{display:block;width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff;margin-top:6px}
+
+/* Alertas, historial y local */
+.titulo{font-size:17px;margin:22px 0 12px}
+.pg{margin-bottom:18px}
+.pg h1{margin:0 0 4px}
+.titulo:first-of-type{margin-top:0}
+.item{display:block;width:100%;text-align:left}
+.item .row{margin-bottom:8px}
+.it-t{font-weight:600;font-size:16px}
+.it-e{font-size:13px;font-weight:600;margin-top:8px}
+.it-d{font-size:13px;line-height:18px;color:var(--mut);margin-top:4px}
+.log{border-left:3px solid var(--teal);padding:2px 0 2px 11px;margin-bottom:14px;font-size:14px}
+.log.roto{border-color:var(--bad);background:var(--bad-bg)}
+.ban.ok{background:var(--ok-bg);border-color:#a9d9bb} .ban.ok .ban-t{color:var(--ok)}
+.tl{position:relative;padding-left:24px}
+.tl::before{content:"";position:absolute;left:7px;top:10px;bottom:10px;width:2px;background:var(--line)}
+.tl .log{position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;--d:var(--gray)}
+.tl .log::before{content:"";position:absolute;left:-23px;top:15px;width:10px;height:10px;border-radius:50%;background:var(--d);box-shadow:0 0 0 3px var(--bg)}
+.tl .log.d-bad{--d:var(--bad)} .tl .log.d-ok{--d:var(--ok)} .tl .log.d-teal{--d:var(--teal)}
+.tl .log.roto{border-color:var(--bad-line);background:var(--bad-bg)}
+.log-x{margin-top:3px;font-size:14.5px}
+.evs .ev + .ev{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.ev .pill{margin:0}
+.ev-f{font-size:13px;font-weight:500;color:var(--mut)}
+.ev-t{font-size:15px;font-weight:600;line-height:20px;margin-top:4px}
+.ev-m{font-size:13px;line-height:18px;color:var(--mut);margin-top:4px}
+.ev.roto{background:var(--bad-bg);margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:16px}
+.log-m{margin-top:6px;font-size:12.5px;color:var(--mut)}
+.log-m .hash{font-size:11.5px}
+.msg + .msg{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.msg p{margin:8px 0 0;background:var(--bg);border-radius:4px 12px 12px 12px;padding:10px 12px;font-size:14px}
 .hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--mut);word-break:break-all}
-table{border-collapse:collapse;width:100%;font-size:13px}
-td,th{border:1px solid var(--line);padding:4px 6px;text-align:left}
-label.sw{display:flex;align-items:center;justify-content:space-between;gap:10px}
-input[type=number],input[type=text],select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;width:84px}
-select{width:auto}
-.wa{background:#e5ddd5;margin:-12px -12px 0;padding:14px 12px;min-height:420px}
-.wa .bubble{background:#fff;border-radius:4px 14px 14px 14px;padding:10px 12px;box-shadow:0 1px 1px rgba(0,0,0,.15);max-width:94%}
-.wa .bubble b{display:block;margin-bottom:4px}
-.wa .time{text-align:right;font-size:11px;color:#667781;margin-top:4px}
-.watop{background:#075e54;color:#fff;margin:-12px -12px 0;padding:10px 14px;font-weight:700}
-.modal{position:absolute;inset:0;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
-.modal .box{background:#fff;border-radius:14px;padding:16px;width:100%}
-.prog{height:12px;background:var(--gray-bg);border-radius:6px;overflow:hidden;margin:8px 0}
-.prog i{display:block;height:100%;background:var(--teal);width:0}
-.toast{position:absolute;left:12px;right:12px;bottom:70px;background:#1a1f2b;color:#fff;border-radius:10px;padding:10px 12px;font-size:14px;z-index:20}
-svg text{font-family:inherit}
+.csv{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:200px;overflow:auto;background:var(--bg);border-radius:8px;padding:8px;margin-top:10px}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.sw input{width:22px;height:22px;accent-color:var(--teal)}
+input[type=number]{width:72px;padding:7px 8px;border:1px solid var(--line);border-radius:8px}
+
+/* Ingreso */
+.login{padding-top:30px}
+.login .brand{font-size:28px;line-height:36px}
+.login .brand::before{width:36px;height:36px;border-radius:10px}
+.login .campo{font-size:17px}
+
+/* Navegación */
+.nav{display:flex;background:#fff;border-top:1px solid var(--line);padding:10px 0 calc(18px + env(safe-area-inset-bottom))}
+.nav button{flex:1;padding:15px 4px 6px;font-size:13.5px;color:var(--mut);font-weight:500;position:relative}
+.nav button.on{color:var(--teal);font-weight:600}
+.nav button.on::before{content:"";position:absolute;top:6px;left:50%;width:24px;height:3px;margin-left:-12px;border-radius:2px;background:var(--teal)}
+.nav .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;margin-left:4px;padding:0 5px}
+.check{width:64px;height:64px;margin:0 auto;border-radius:50%;background:var(--ok-bg);color:var(--ok);display:flex;align-items:center;justify-content:center}
+.toast{position:absolute;left:16px;right:16px;bottom:80px;background:var(--ink);color:#fff;border-radius:12px;padding:12px 14px;font-size:14px;z-index:20}
 
 @media print{
   body *{visibility:hidden}
   .printarea,.printarea *{visibility:visible}
   .printarea{position:absolute;left:0;top:0;width:100%}
 }
-.app{max-width:480px;margin:0 auto;height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);border-right:1px solid var(--line)}
-.login{padding:24px 18px}
-.login input{width:100%;font-size:18px;padding:10px;margin:8px 0}
-.csv{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;background:#f1f5f9;border-radius:8px;padding:8px}
+@media (min-width:480px){ .app{box-shadow:0 0 0 1px var(--line)} }
+
+/* Escritorio: barra lateral, equipos en grilla y detalle en dos columnas. En celular no cambia nada. */
+@media (min-width:900px){
+  body{background:var(--bg)}
+  .app{max-width:none;box-shadow:none;display:grid;grid-template-columns:232px minmax(0,1fr);grid-template-rows:minmax(0,1fr);grid-template-areas:"nav main"}
+  .app.sin-sesion{grid-template-columns:minmax(0,1fr);grid-template-areas:"main"}
+  .app.sin-sesion .nav{display:none}
+  .main{grid-area:main;padding:36px max(40px, calc((100% - 1180px) / 2)) 48px}
+  .nav{grid-area:nav;flex-direction:column;gap:4px;border-top:0;border-right:1px solid var(--line);padding:34px 14px 28px}
+  .nav::before{content:"Nevvera";display:block;margin:0 0 28px;padding:0 14px 0 60px;background:url(icon.svg) 14px center/36px no-repeat;font-size:25px;line-height:36px;font-weight:700;color:var(--ink);letter-spacing:-.5px}
+  .nav button{flex:none;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:12px 14px;border-radius:10px;font-size:15px}
+  .nav button:hover{background:var(--bg);color:var(--ink)}
+  .nav button.on{background:var(--teal-l);color:var(--teal-d)}
+  .nav button.on::before{top:9px;bottom:9px;left:0;width:3px;height:auto;margin:0;border-radius:0 3px 3px 0}
+  .hdr{margin-bottom:28px;padding-bottom:22px;border-bottom:1px solid var(--line)}
+  .hdr .brand{display:none}
+  .loc{margin:0}
+  .loc-n{display:block;font-size:26px;line-height:32px;font-weight:700;color:var(--ink);letter-spacing:-.4px}
+  .loc-s{display:none}
+  .loc-c{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:500;color:var(--mut);margin-top:4px}
+  .loc-c::before{content:"";width:14px;height:14px;background:var(--mut);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z'/%3E%3C/svg%3E") center/contain no-repeat}
+  .hdr .avatar{width:56px;height:56px;font-size:20px}
+  .eqg{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+  .eqg .eqc{margin:0;min-height:96px;transition:box-shadow .15s,transform .15s}
+  .eqg .eqc:hover{box-shadow:0 6px 18px rgba(19,36,45,.08);transform:translateY(-1px)}
+  .eqt{font-size:28px}
+  .lst{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+  .lst .card{margin:0}
+  .det{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:22px;align-items:start}
+  .acciones{position:static;padding:0;background:none}
+  .angosto{max-width:560px;margin:0 auto}
+  .col{max-width:860px}
+  .login{max-width:440px;margin:0 auto;padding-top:10vh}
+  .toast{left:auto;right:28px;bottom:28px;width:360px}
+}
 </style>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<meta name="theme-color" content="#0f7490">
 </head>
 <body>
 <div class="app" id="app">
-  <div class="top">
-    <div><b>NEVVERA</b><small id="localname">Panel</small></div>
-    <div style="text-align:right"><button class="rolebtn" id="rolebtn" onclick="go('ajustes')" hidden></button><small id="nodos"></small></div>
-  </div>
-  <div class="main" id="main"></div>
-  <div class="nav" id="nav"></div>
+  <main class="main" id="main"></main>
+  <nav class="nav" id="nav" aria-label="Secciones"></nav>
 </div>
 <script>
 const CLAVE = 'nevvera_clave';
-const S = {yo: null, estado: null, view: 'inicio', eqSel: null, alertaId: null, step: 1, causa: null, acc: [], cat: null, t0: null, tras: null, conf: null, salud: null};
+const S = {yo: null, estado: null, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null,
+           alertaId: null, det: null, lect: null, serieA: null, abierta: null,
+           eqSel: null, lectE: null, serie: null, rango: 24,
+           cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, csv: ''};
+
+// Utilidades
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const fmt = (n, d = 1) => Number(n).toFixed(d).replace('.', ',').replace(/^-/, '−');
 const pad = n => String(n).padStart(2, '0');
-const fmt = (n, d = 1) => n.toFixed(d).replace('.', ',');
-const chip = (c, t) => '<span class="chip ' + c + '">' + t + '</span>';
-const COLOR = {normal: 'ok', deriva: 'warn', excursion: 'bad', sin_datos: 'gray'};
-const TEXTO = {normal: 'Normal', deriva: 'Deriva detectada', excursion: 'Sobre el límite', sin_datos: 'Sin datos'};
-const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const ahoraSrv = () => Date.now() / 1000 + S.off;
+const hhmm = ts => { const d = new Date(ts * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const fecha = ts => new Date(ts * 1000).toLocaleDateString('es-CL', {day: 'numeric', month: 'short'}) + ' · ' + hhmm(ts);
+function dur(s) {
+  s = Math.max(0, Math.round(s));
+  if (s < 90) return s + ' s';
+  const m = Math.round(s / 60); if (m < 90) return m + ' min';
+  return Math.floor(m / 60) + ' h ' + (m % 60) + ' min';
+}
+const lista = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
+const canales = cs => lista([...cs].sort((a, b) => (a === 'whatsapp' ? -1 : 1) - (b === 'whatsapp' ? -1 : 1)).map(c => c === 'whatsapp' ? 'WhatsApp' : c === 'sms' ? 'SMS' : 'correo'));
+const iniciales = n => (n || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('');
+const eqDe = id => S.estado && S.estado.equipos.find(e => e.id === id);
+const cargando = () => '<div class="vacio">Cargando…</div>';
+const atras = (txt, fn) => '<button class="back" onclick="' + fn + '">‹ ' + txt + '</button>';
+
+const ETQ = {excursion: 'ALERTA · FUERA DE RANGO', deriva: 'AVISO TEMPRANO · DERIVA', sin_datos: 'SIN DATOS'};
+const CORTO = {excursion: 'Fuera de rango', deriva: 'Deriva', sin_datos: 'Sin datos'};
+const TONO = {excursion: 'bad', deriva: 'warn', sin_datos: 'gray'};
+const RANGO = {bad: 0, gray: 1, warn: 2, ok: 3};
 
 async function api(ruta, op = {}) {
-  const clave = localStorage.getItem(CLAVE);
-  const r = await fetch('/api' + ruta, {...op, headers: {'x-api-key': clave || '', 'content-type': 'application/json', ...(op.headers || {})}});
-  if (r.status === 401) { localStorage.removeItem(CLAVE); S.yo = null; render(); throw new Error('sin acceso'); }
-  if (!r.ok) { let d = ''; try { d = (await r.json()).detail; } catch (e) {} throw new Error(d || ('Error ' + r.status)); }
-  const t = r.headers.get('content-type') || '';
-  return t.includes('json') ? r.json() : r.text();
+  const r = await fetch('/api' + ruta, {...op, headers: {'x-api-key': localStorage.getItem(CLAVE) || '', 'content-type': 'application/json', ...(op.headers || {})}});
+  if (r.status === 401) { localStorage.removeItem(CLAVE); S.yo = null; render(); throw new Error('Sin acceso'); }
+  if (!r.ok) { let d = ''; try { d = (await r.json()).detail; } catch (e) {} throw new Error(typeof d === 'string' && d ? d : 'Error ' + r.status); }
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
 }
 function toast(t) {
-  const d = document.createElement('div'); d.className = 'toast'; d.textContent = t;
-  document.getElementById('app').appendChild(d); setTimeout(() => d.remove(), 2800);
+  const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t;
+  document.getElementById('app').appendChild(d); setTimeout(() => d.remove(), 3000);
 }
-function go(v) { S.view = v; render(); document.getElementById('main').scrollTop = 0; }
+const TABS = ['inicio', 'alertas', 'historial', 'local'];
+function go(v) { S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
 
-async function entrar(clave) {
-  localStorage.setItem(CLAVE, clave);
-  try { S.yo = await api('/yo'); await refrescar(); go('inicio'); }
-  catch (e) { toast('Clave inválida'); }
-}
-function salir() { localStorage.removeItem(CLAVE); S.yo = null; S.estado = null; render(); }
 async function refrescar() {
-  try { S.estado = await api('/estado'); S.tras = Date.now(); } catch (e) { return; }
-  if (S.view === 'inicio') render(true);
-  else { document.getElementById('nodos').textContent = S.estado.nodos.reportando + ' de ' + S.estado.nodos.total + ' nodos reportando'; }
+  try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); } catch (e) { return; }
+  if (S.view === 'inicio' || S.view === 'equipo') render(true);
+  else pintarNav();
 }
 
+// Estado de un equipo, tal como se muestra
+function pillEq(q) {
+  if (q.estado === 'excursion') return ['bad', 'Fuera de rango'];
+  if (q.estado === 'sin_datos' || (q.temp !== null && !q.reportando)) return ['gray', 'Sin datos'];
+  if (q.estado === 'deriva') return ['warn', 'Deriva'];
+  if (q.sobre_desde) return ['warn', 'Sobre el límite'];
+  if (q.temp === null) return ['gray', 'Sin lecturas'];
+  return ['ok', 'Normal'];
+}
+const vigente = q => q.temp !== null && q.reportando;           // RF-8: nunca mostrar un valor antiguo como actual
+const tempTxt = q => vigente(q) ? fmt(q.temp) + ' °C' : '—';
+const tempClase = q => !vigente(q) ? 'c-mut' : q.estado === 'excursion' ? 'c-bad' : q.sobre_desde ? 'c-warn' : '';
+function subTxt(q) {
+  const lim = 'Límite ' + fmt(q.limite_c, 0) + ' °C';
+  if (q.temp === null) return 'Aún no reporta';
+  if (!q.reportando) return 'Sin datos desde hace ' + dur(ahoraSrv() - q.ts);
+  if (q.sobre_desde) return lim + ' · sobre el límite ' + dur(ahoraSrv() - q.sobre_desde);
+  if (q.estado === 'deriva' && q.pendiente_c_dia) return lim + ' · sube ' + fmt(q.pendiente_c_dia) + ' °C por día';
+  return lim + ' · hace ' + dur(q.ultima_hace_s + (Date.now() - S.tras) / 1000);
+}
+function tempGrande(q, extra) {
+  if (!q) return '';
+  const nota = vigente(q) ? 'límite ' + fmt(q.limite_c, 0) + ' °C · tolerancia ' + q.tolerancia_min + ' min'
+    : q.temp === null ? 'sin lecturas todavía' : 'última lectura ' + fmt(q.temp) + ' °C a las ' + hhmm(q.ts);
+  return '<div class="big"><span class="bt num ' + (extra || tempClase(q)) + '">' + tempTxt(q) + '</span><span class="bl">' + nota + '</span></div>';
+}
+
+// Gráfico de barras: una barra por tramo, en rojo las que pasan el límite
+function cubetas(lect, desde, hasta, n) {
+  const paso = (hasta - desde) / n, acc = Array.from({length: n}, () => [0, 0]);
+  lect.forEach(([ts, t]) => { const i = Math.min(n - 1, Math.floor((ts - desde) / paso)); if (i >= 0) { acc[i][0] += t; acc[i][1]++; } });
+  return acc.map(a => a[1] ? a[0] / a[1] : null);
+}
+function barras(vals, lim, izq, der, aria) {
+  const xs = vals.filter(v => v !== null);
+  if (!xs.length) return '<div class="vacio">Sin lecturas en este período.</div>';
+  const W = 320, H = 150, pt = 8, pb = 22, gap = vals.length > 60 ? .6 : vals.length > 30 ? 1.5 : 3.5;
+  let mn = Math.min(...xs, lim), mx = Math.max(...xs, lim); const p = Math.max((mx - mn) * .3, .6); mn -= p; mx += p * .35;
+  const y = v => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn)), bw = (W - gap * (vals.length - 1)) / vals.length;
+  let s = '<svg class="graf" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(aria) + '">';
+  vals.forEach((v, i) => {
+    if (v === null) return;
+    const yy = y(v);
+    s += '<rect x="' + (i * (bw + gap)).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + bw.toFixed(2) + '" height="' + Math.max(1, H - pb - yy).toFixed(1) + '" rx="' + (bw > 4 ? 2 : 0) + '" class="' + (v > lim ? 'b-bad' : 'b-ok') + '"><title>' + fmt(v) + ' °C</title></rect>';
+  });
+  const yl = y(lim).toFixed(1);
+  s += '<line x1="0" x2="' + W + '" y1="' + yl + '" y2="' + yl + '" class="lim"/>';
+  s += '<text x="0" y="' + (H - 5) + '" class="ax">' + esc(izq) + '</text><text x="' + W + '" y="' + (H - 5) + '" class="ax" text-anchor="end">' + esc(der) + '</text>';
+  return s + '<text x="' + (W - 46) + '" y="' + (H - 5) + '" class="ax lg" text-anchor="end">— límite ' + fmt(lim, 0) + ' °C</text></svg>';
+}
+function graf2h(l) {
+  if (!l) return cargando();
+  return barras(cubetas(l.lecturas, l.desde, l.hasta, 24), l.limite_c, hhmm(l.desde), hhmm(l.hasta), 'Temperatura de las últimas 2 horas, una barra cada 5 minutos');
+}
+function grafSerie(s, txt) {
+  if (!s) return cargando();
+  if (!s.puntos.length) return '<div class="vacio">Aún no hay horas completas con datos.</div>';
+  return barras(s.puntos.map(p => p.media), s.limite_c, fecha(s.puntos[0].hora).split(' · ')[s.puntos.length > 30 ? 0 : 1], 'ahora', txt);
+}
+
+// Ingreso
 function vLogin() {
-  let h = '<div class="login"><h2>Entrar a Nevvera</h2><div class="mut">Ingrese su clave de acceso.</div><input type="password" id="clave" placeholder="Clave de acceso" autocomplete="off"><button class="btn" onclick="entrar(document.getElementById(\'clave\').value)">Entrar</button>';
+  let h = '<div class="login"><div class="brand">Nevvera</div><p class="mut">Monitoreo de la cadena de frío. Ingrese su clave de acceso.</p>' +
+    '<label for="clave" class="mut">Clave de acceso</label><input class="campo" type="password" id="clave" autocomplete="off" onkeydown="if(event.key===\'Enter\')entrar(this.value)">' +
+    '<button class="btn" onclick="entrar(document.getElementById(\'clave\').value)">Entrar</button>';
   if (S.salud && S.salud.demo) {
-    h += '<h3>Modo demostración</h3><div class="mut">Claves de prueba, no usar en producción.</div>' +
-      [['Encargado turno 1', 'encargado1-demo'], ['Encargado turno 2', 'encargado2-demo'], ['Dueño', 'dueno-demo'], ['Lectura', 'lectura-demo']]
+    h += '<h3 class="titulo" style="margin-top:28px">Modo demostración</h3><p class="mut">Claves de prueba. No usar en producción.</p>' +
+      [['Dueño', 'dueno-demo'], ['Encargado turno 1', 'encargado1-demo'], ['Encargado turno 2', 'encargado2-demo'], ['Solo lectura', 'lectura-demo']]
         .map(x => '<button class="btn sec" onclick="entrar(\'' + x[1] + '\')">' + x[0] + '</button>').join('');
   }
   return h + '</div>';
 }
+async function entrar(clave) {
+  localStorage.setItem(CLAVE, clave);
+  try { S.yo = await api('/yo'); await refrescar(); go('inicio'); } catch (e) { toast('Clave inválida'); }
+}
+function salir() { localStorage.removeItem(CLAVE); S.yo = null; S.estado = null; render(); }
 
+function hdr() {
+  const [nom, ...resto] = S.estado ? S.estado.local.split(/,\s*/) : [''];
+  return '<div class="hdr"><div><div class="brand">Nevvera</div><div class="loc"><span class="loc-n">' + esc(nom) + '</span>' +
+    (resto.length ? '<span class="loc-s"> · </span><span class="loc-c">' + esc(resto.join(', ')) + '</span>' : '') + '</div></div>' +
+    '<button class="avatar" onclick="go(\'local\')" aria-label="Mi cuenta: ' + esc(S.yo.nombre) + '">' + esc(iniciales(S.yo.nombre)) + '</button></div>';
+}
+
+const pagina = (t, sub) => '<div class="pg"><h1>' + esc(t) + '</h1>' + (sub ? '<div class="sub">' + esc(sub) + '</div>' : '') + '</div>';
+
+// Panel
+function resumen(a) {
+  const q = eqDe(a.equipo_id), n = esc(a.equipo);
+  let t = a.tipo === 'excursion' ? (q && q.sobre_desde ? n + ' lleva ' + dur(ahoraSrv() - q.sobre_desde) + ' sobre el límite' : n + ' estuvo sobre el límite')
+    : a.tipo === 'deriva' ? n + (q && q.pendiente_c_dia ? ' sube ' + fmt(q.pendiente_c_dia) + ' °C por día' : ' sube de forma sostenida')
+    : n + ' no reporta' + (q && q.ts && !q.reportando ? ' desde las ' + hhmm(q.ts) : '');
+  return t + (a.recibida_ts ? ' · recibida' : a.escalada ? ' · escalada' : '');
+}
 function vInicio() {
-  const e = S.estado; if (!e) return '<div class="card">Cargando...</div>';
-  let h = '';
-  const dt = Math.floor((Date.now() - S.tras) / 1000);
-  e.alertas_abiertas.forEach(a => {
-    const r = Math.max(0, a.restante_s - dt), c = a.tipo === 'excursion' ? 'bad' : a.tipo === 'deriva' ? 'warn' : 'gray';
-    h += '<div class="banner ' + c + '"><b>' + esc(a.titulo) + '. ' + esc(a.equipo) + '</b><div style="margin:4px 0">' + esc(a.mensaje) + '</div>' +
-      (a.escalada ? '<div class="mut">Escalada al encargado del siguiente turno.</div>' :
-        '<div class="mut">Si nadie confirma, se avisa al siguiente turno en <b class="cd" data-r="' + r + '">' + pad(Math.floor(r / 60)) + ':' + pad(r % 60) + '</b></div>') +
-      (S.yo.rol !== 'lectura' ? '<button class="btn" onclick="abrirAlerta(' + a.id + ')">Confirmar acción</button>' : '<div class="mut">El rol Lectura no puede confirmar.</div>') + '</div>';
+  const e = S.estado; if (!e) return hdr() + cargando();
+  let h = hdr();
+  const ab = e.alertas_abiertas;
+  if (ab.length) {
+    const tono = ab.some(a => a.tipo === 'excursion') ? 'bad' : ab.some(a => a.tipo === 'sin_datos') ? 'gray' : 'warn';
+    h += '<section class="ban ' + tono + '" aria-live="polite"><div class="ban-t">' + (ab.length === 1 ? '1 alerta activa' : ab.length + ' alertas activas') + '</div>' +
+      ab.map(a => '<div class="ban-r"><p>' + resumen(a) + '</p><button class="ver" onclick="verAlerta(' + a.id + ')" aria-label="Ver alerta de ' + esc(a.equipo) + '">Ver</button></div>').join('') + '</section>';
+  }
+  h += '<div class="secc"><h2>Equipos (' + e.equipos.length + ')</h2><span class="mut" id="act">Actualizado hace ' + dur((Date.now() - S.tras) / 1000) + '</span></div>';
+  h += '<div class="eqg">';
+  [...e.equipos].sort((a, b) => RANGO[pillEq(a)[0]] - RANGO[pillEq(b)[0]]).forEach(q => {
+    const [c, t] = pillEq(q);
+    h += '<button class="eqc' + (q.estado === 'excursion' ? ' alerta' : '') + '" onclick="' + (q.alerta_id ? 'verAlerta(' + q.alerta_id + ')' : 'verEq(' + q.id + ')') + '">' +
+      '<div><div class="eqn">' + esc(q.nombre) + '</div><div class="eqs">' + subTxt(q) + '</div></div>' +
+      '<div class="eqr"><div class="eqt num ' + tempClase(q) + '">' + tempTxt(q) + '</div><span class="pill ' + c + '">' + t + '</span></div></button>';
   });
-  h += '<h2>Equipos del local</h2>';
-  e.equipos.forEach(q => {
-    h += '<button class="card eq" onclick="verEq(' + q.id + ')"><div class="row"><span class="n">' + esc(q.nombre) + '</span>' + chip(COLOR[q.estado], TEXTO[q.estado]) + '</div>' +
-      '<div class="row"><span class="t">' + (q.temp === null ? 'Sin lecturas' : fmt(q.temp) + '°C') + '</span><span class="mut">Límite ' + fmt(q.limite_c, 0) + '°C</span></div>' +
-      '<div class="mut">' + (q.ultima_hace_s === null ? 'Aún no reporta.' : 'Última lectura hace ' + (q.ultima_hace_s < 90 ? q.ultima_hace_s + 's' : Math.round(q.ultima_hace_s / 60) + 'min') + '.') + '</div></button>';
-  });
-  return h + '<div class="card"><div class="row"><b>Respaldo local</b>' + chip('ok', '24h por nodo') + '</div><div class="mut">Si cae internet, cada nodo guarda sus lecturas y suena su alarma local.</div></div>';
-}
-async function verEq(id) { S.eqSel = id; S.serie = null; go('equipo'); S.serie = await api('/equipos/' + id + '/serie?horas=24'); if (S.view === 'equipo') render(); }
-
-function linea(vals, lim, aria, limTxt, min) {
-  const W = 330, H = 130, pl = 34, pr = 8, pt = 10, pb = 18;
-  let mn = Math.min(...vals, lim), mx = Math.max(...vals, lim); const p = (mx - mn) * .15 + .2; mn -= p; mx += p; if (min != null) mn = min;
-  const x = i => pl + (W - pl - pr) * i / Math.max(1, vals.length - 1), y = v => pt + (H - pt - pb) * (1 - (v - mn) / (mx - mn));
-  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="' + aria + '">';
-  for (let g = 0; g < 4; g++) { const v = mn + (mx - mn) * g / 3; s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#e5e7eb"/><text x="2" y="' + (y(v) + 4) + '" font-size="10" fill="#64748b">' + fmt(v) + '</text>'; }
-  s += '<line x1="' + pl + '" x2="' + (W - pr) + '" y1="' + y(lim) + '" y2="' + y(lim) + '" stroke="#b91c1c" stroke-dasharray="5 4"/><text x="' + (W - pr) + '" y="' + (y(lim) - 3) + '" font-size="10" fill="#b91c1c" text-anchor="end">' + limTxt + '</text>';
-  s += '<path d="' + vals.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ') + '" fill="none" stroke="#0f7490" stroke-width="2.2"/>';
-  return s + '<text x="' + pl + '" y="' + (H - 3) + '" font-size="10" fill="#64748b">antes</text><text x="' + (W - pr) + '" y="' + (H - 3) + '" font-size="10" fill="#64748b" text-anchor="end">ahora</text></svg>';
-}
-function vEquipo() {
-  const q = S.estado && S.estado.equipos.find(e => e.id === S.eqSel), d = S.serie;
-  let h = '<button class="btn sm sec" onclick="go(\'inicio\')">Volver</button><h2>' + (q ? esc(q.nombre) + ' ' + chip(COLOR[q.estado], TEXTO[q.estado]) : '') + '</h2>';
-  if (!d) return h + '<div class="card">Cargando...</div>';
-  if (!d.puntos.length) return h + '<div class="card">Aún no hay horas completas con datos.</div>';
-  h += '<div class="card"><b>Temperatura, media por hora</b>' + linea(d.puntos.map(p => p.media), d.limite_c, 'Temperatura por hora', 'Límite ' + fmt(d.limite_c, 0) + '°C') + '</div>';
-  h += '<div class="card"><b>Detección de deriva (CUSUM)</b>';
-  if (d.linea_base_lista) {
-    h += linea(d.puntos.map(p => p.S), d.h, 'Suma acumulada CUSUM', 'h = ' + fmt(d.h, 2), 0) +
-      '<div class="mut">Alerta cuando la suma S pasa h. k = ' + fmt(d.k) + 'σ. Línea base: media ' + fmt(d.mu) + '°C y σ ' + fmt(d.sd, 2) + '°C.</div>' +
-      (d.alarma ? '<div class="banner warn" style="margin:8px 0 0">Deriva detectada.' + (d.horas_al_limite ? ' Al ritmo actual llegaría al límite en unas ' + Math.round(d.horas_al_limite) + 'h.' : '') + '</div>' : '<div class="mut" style="margin-top:6px">Sin deriva. La suma está bajo el umbral.</div>');
-  } else h += '<div class="mut">Construyendo la línea base: ' + d.horas_disponibles + ' de ' + d.horas_base + ' horas.</div>';
   return h + '</div>';
 }
 
-async function abrirAlerta(id) {
-  try {
-    await api('/alertas/' + id + '/abrir', {method: 'POST'});
-    S.cat = S.cat || await api('/catalogo');
-    S.alertaId = id; S.step = 1; S.causa = null; S.acc = []; S.t0 = Date.now(); go('confirmar');
-  } catch (e) { toast(e.message); }
+// Detalle de una alerta
+async function verAlerta(id) {
+  S.alertaId = id; S.det = null; S.lect = null; S.serieA = null; S.abierta = null; go('alerta');
+  await cargarAlerta();
 }
-function vConfirmar() {
-  const a = S.estado.alertas_abiertas.find(x => x.id === S.alertaId); if (!a) return '<div class="card">La alerta ya no está abierta.</div><button class="btn" onclick="go(\'inicio\')">Volver</button>';
-  const el = Math.floor((Date.now() - S.t0) / 1000);
-  let h = '<div class="row"><b>Paso ' + S.step + ' de 3</b><span id="tl" class="mut">' + el + 's de 90s</span></div><div class="timer"><i id="tb" style="width:' + Math.min(100, el / 90 * 100) + '%"></i></div><div class="mut" style="margin-bottom:6px">' + esc(a.titulo) + '. ' + esc(a.equipo) + '</div>';
-  if (S.step === 1) { h += '<h2>¿Qué pasó?</h2>' + S.cat.causas.map((c, i) => '<button class="opt ' + (S.causa === c ? 'sel' : '') + '" onclick="pickCausa(' + i + ')">' + esc(c) + '</button>').join(''); }
-  else if (S.step === 2) { h += '<h2>¿Qué hizo?</h2><div class="mut" style="margin-bottom:6px">Puede elegir más de una.</div>' + S.cat.acciones.map((c, i) => '<button class="opt ' + (S.acc.includes(c) ? 'sel' : '') + '" onclick="pickAcc(' + i + ')">' + (S.acc.includes(c) ? '✔ ' : '') + esc(c) + '</button>').join('') + '<button class="btn" ' + (S.acc.length ? '' : 'disabled') + ' onclick="S.step=3;render()">Siguiente</button>'; }
-  else h += '<h2>Revise y confirme</h2><div class="card"><div><b>Causa:</b> ' + esc(S.causa) + '</div><div><b>Acciones:</b> ' + S.acc.map(esc).join(', ') + '</div></div><div class="mut">Solo se guarda su rol, la hora y lo elegido. Sin fotos, texto libre ni ubicación.</div><button class="btn" onclick="confirmar()">Confirmar</button><button class="btn sec" onclick="S.step=2;render()">Atrás</button>';
+async function cargarAlerta() {
+  const id = S.alertaId;
+  try {
+    const d = await api('/alertas/' + id);
+    const [l, s] = await Promise.all([api('/equipos/' + d.equipo_id + '/lecturas?minutos=120'),
+      d.tipo === 'deriva' ? api('/equipos/' + d.equipo_id + '/serie?horas=24') : null]);
+    if (S.alertaId !== id) return;
+    S.det = d; S.lect = l; S.serieA = s;
+    if (S.abierta !== id && d.estado === 'abierta' && S.yo.rol !== 'lectura') {   // marca cuándo se abrió, para medir los 90 s
+      S.abierta = id; api('/alertas/' + id + '/abrir', {method: 'POST'}).catch(() => {});
+    }
+  } catch (e) { toast(e.message); }
+  if (S.view === 'alerta') render(true);
+}
+function subAlerta(d, q) {
+  if (d.estado !== 'abierta') return 'Alerta de las ' + hhmm(d.creada) + ' · cerrada a las ' + hhmm(d.confirmada_ts);
+  if (d.tipo === 'excursion') return q && q.sobre_desde ? 'Sobre el límite desde las ' + hhmm(q.sobre_desde) + ' (' + dur(ahoraSrv() - q.sobre_desde) + ')' : 'Volvió bajo el límite. Alerta de las ' + hhmm(d.creada);
+  if (d.tipo === 'deriva') return (q && q.pendiente_c_dia ? 'Sube ' + fmt(q.pendiente_c_dia) + ' °C por día · ' : '') + 'aviso de las ' + hhmm(d.creada);
+  return q && q.ts && !q.reportando ? 'Sin datos desde las ' + hhmm(q.ts) + ' (' + dur(ahoraSrv() - q.ts) + ')' : 'El nodo volvió a reportar. Alerta de las ' + hhmm(d.creada);
+}
+const blk = (t, txt) => '<div class="blk"><b>' + t + '</b><div>' + txt + '</div></div>';
+function avisosHtml(d) {
+  const lin = a => esc(a.nombre) + ' (' + esc(a.rol) + ') · ' + (a.canales.length ? canales(a.canales) : 'no se pudo enviar') +
+    (a.fallidos.length ? ' · falló ' + canales(a.fallidos) : '') + ' · ' + hhmm(a.ts);
+  const ini = d.avisos.filter(a => a.tipo === 'inicial'), esca = d.avisos.filter(a => a.tipo === 'escalamiento');
+  let h = blk('Aviso enviado', ini.length ? ini.map(lin).join('<br>') : 'No había responsables con un canal activo.');
+  if (esca.length) h += blk('Escalada a los ' + Math.round((d.escala_ts - d.creada) / 60) + ' min', esca.map(lin).join('<br>'));
+  if (d.estado !== 'abierta') h += blk('Acción registrada', 'Causa: ' + esc(d.causa) + '. ' + d.acciones.map(esc).join(', ') + '.' +
+    (d.nota ? '<br>Nota: ' + esc(d.nota) : '') + '<br>' + hhmm(d.confirmada_ts) + (d.t_conf_s !== null ? ' · en ' + d.t_conf_s + ' s' : ''));
+  else if (d.recibida_ts) h += blk('Recepción confirmada', esc(d.recibida_por) + ' · ' + hhmm(d.recibida_ts) + '. Falta registrar la acción correctiva.');
+  else if (d.escalada) h += blk('Sin confirmar', 'Ya se avisó a todos los responsables. Confirme la recepción.');
+  else h += blk('Pendiente de confirmación', 'Si no confirma antes de las ' + hhmm(d.escala_ts) + ', se avisa a ' + esc(lista(d.escala_a)) +
+    '. <span class="cd num" data-fin="' + d.escala_ts + '"></span>');
   return h;
 }
-function pickCausa(i) { S.causa = S.cat.causas[i]; S.step = 2; render(); }
-function pickAcc(i) { const c = S.cat.acciones[i], k = S.acc.indexOf(c); if (k >= 0) S.acc.splice(k, 1); else S.acc.push(c); render(); }
-async function confirmar() {
-  try { S.conf = await api('/alertas/' + S.alertaId + '/confirmar', {method: 'POST', body: JSON.stringify({causa: S.causa, acciones: S.acc})}); await refrescar(); go('listo'); }
+function vAlerta() {
+  const d = S.det; let h = atras('Volver al panel', "go('inicio')");
+  if (!d) return h + cargando();
+  const q = eqDe(d.equipo_id), abierta = d.estado === 'abierta';
+  h += '<span class="tag ' + (abierta ? TONO[d.tipo] : 'ok') + '">' + (abierta ? ETQ[d.tipo] : 'CERRADA · ' + CORTO[d.tipo].toUpperCase()) + '</span>' +
+    '<h1>' + esc(d.equipo) + '</h1><div class="sub">' + subAlerta(d, q) + '</div>';
+  h += '<div class="det"><div>' + tempGrande(q, q && vigente(q) && abierta && d.tipo === 'deriva' ? 'c-warn' : null);
+  h += '<div class="card"><div class="ct">' + (d.tipo === 'deriva' ? 'Últimas 24 horas, media por hora' : 'Últimas 2 horas') + '</div>' +
+    (d.tipo === 'deriva' ? grafSerie(S.serieA, 'Temperatura media por hora de las últimas 24 horas') : graf2h(S.lect)) + '</div></div><div>';
+  h += '<div class="card">' + avisosHtml(d) + '</div>';
+  if (abierta && S.yo.rol !== 'lectura') {
+    h += '<div class="acciones">' + (d.recibida_ts ? '' : '<button class="btn" onclick="recibirAlerta()">Confirmar recepción</button>') +
+      '<button class="btn ' + (d.recibida_ts ? '' : 'sec') + '" onclick="iniciarAccion()">Registrar acción correctiva</button></div>';
+  } else if (abierta) h += '<p class="mut">Su rol permite ver las alertas, pero no confirmarlas.</p>';
+  return h + '</div></div>';
+}
+async function recibirAlerta() {
+  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento.'); await refrescar(); render(true); }
   catch (e) { toast(e.message); }
+}
+
+// Registro de la acción correctiva (catálogo cerrado + nota corta opcional)
+async function iniciarAccion() {
+  try { S.cat = S.cat || await api('/catalogo'); } catch (e) { return toast(e.message); }
+  S.step = 1; S.causa = null; S.acc = []; S.nota = ''; S.t0 = Date.now(); go('accion');
+}
+function vAccion() {
+  const d = S.det; if (!d) return atras('Volver al panel', "go('inicio')");
+  const el = Math.floor((Date.now() - S.t0) / 1000);
+  let h = atras('Volver a la alerta', "go('alerta')") +
+    '<div class="paso"><span>Paso ' + S.step + ' de 3 · ' + esc(d.equipo) + '</span><span id="tl" class="mut num">' + el + ' s</span></div>' +
+    '<div class="timer" aria-hidden="true"><i id="tb"></i></div>';
+  if (S.step === 1) h += '<h2 class="q">¿Qué pasó?</h2>' + S.cat.causas.map((c, i) => '<button class="opt' + (S.causa === c ? ' sel' : '') + '" onclick="pickCausa(' + i + ')">' + esc(c) + '</button>').join('');
+  else if (S.step === 2) h += '<h2 class="q">¿Qué hizo?</h2><p class="mut" style="margin-top:-6px">Puede elegir más de una.</p>' +
+    S.cat.acciones.map((c, i) => '<button class="opt multi' + (S.acc.includes(c) ? ' sel' : '') + '" aria-pressed="' + S.acc.includes(c) + '" onclick="pickAcc(' + i + ')">' + esc(c) + '</button>').join('') +
+    '<button class="btn" ' + (S.acc.length ? '' : 'disabled') + ' onclick="S.step=3;render()">Siguiente</button><button class="btn sec" onclick="S.step=1;render()">Atrás</button>';
+  else h += '<h2 class="q">Revise y confirme</h2><div class="card">' + blk('Causa', esc(S.causa)) + blk('Acciones', S.acc.map(esc).join(', ')) + '</div>' +
+    '<label for="nota" class="mut">Nota (opcional)</label><input id="nota" class="campo" maxlength="140" value="' + esc(S.nota) + '" oninput="S.nota=this.value" placeholder="Máximo 140 caracteres">' +
+    '<p class="mut">Se guarda su rol, la hora, lo elegido y la nota. Sin fotos ni ubicación.</p>' +
+    '<button class="btn" onclick="confirmarAccion()">Registrar acción</button><button class="btn sec" onclick="S.step=2;render()">Atrás</button>';
+  return '<div class="angosto">' + h + '</div>';
+}
+function pickCausa(i) { S.causa = S.cat.causas[i]; S.step = 2; render(); }
+function pickAcc(i) { const c = S.cat.acciones[i], k = S.acc.indexOf(c); if (k >= 0) S.acc.splice(k, 1); else S.acc.push(c); render(true); }
+async function confirmarAccion() {
+  try {
+    S.conf = await api('/alertas/' + S.alertaId + '/confirmar', {method: 'POST', body: JSON.stringify({causa: S.causa, acciones: S.acc, nota: S.nota.trim() || null})});
+    await refrescar(); go('listo');
+  } catch (e) { toast(e.message); }
 }
 function vListo() {
   const t = S.conf.t_conf_s, ok = t !== null && t <= 90;
-  return '<div class="card" style="text-align:center;margin-top:20px"><div style="font-size:44px">✅</div><h2>Alerta confirmada</h2><div style="font-size:30px;font-weight:700">' + (t === null ? '' : t + 's') + '</div><div>' + (t === null ? '' : chip(ok ? 'ok' : 'bad', ok ? 'Dentro de la meta de 90s' : 'Sobre la meta de 90s')) + '</div><div class="mut" style="margin-top:8px">Se detuvo el escalamiento y la acción quedó en la bitácora.</div></div><button class="btn" onclick="go(\'bitacora\')">Ver la bitácora</button><button class="btn sec" onclick="go(\'inicio\')">Volver al inicio</button>';
+  return '<div class="angosto"><div class="card" style="text-align:center;margin-top:24px;padding:28px 18px"><div class="check" aria-hidden="true"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div><h1 style="margin-top:6px">Acción registrada</h1>' +
+    (t !== null ? '<div class="bt num" style="font-size:38px;margin:10px 0">' + t + ' s</div><span class="pill ' + (ok ? 'ok' : 'bad') + '">' + (ok ? 'Dentro de la meta de 90 s' : 'Sobre la meta de 90 s') + '</span>' : '') +
+    '<p class="mut">Se cerró la alerta y quedó en la bitácora, que no se puede editar.</p></div>' +
+    '<button class="btn" onclick="go(\'inicio\')">Volver al panel</button><button class="btn sec" onclick="go(\'historial\')">Ver el historial</button></div>';
 }
 
-async function vBitacora() {
-  const [ev, v] = await Promise.all([api('/bitacora?limite=60'), api('/bitacora/verificar')]);
-  let h = '<h2>Bitácora inmutable</h2><div class="mut" style="margin-bottom:8px">Cada registro guarda el SHA-256 del anterior. Si alguien cambia o borra un evento pasado, la cadena se rompe.</div>' +
-    '<div class="banner ' + (v.integra ? 'gray' : 'bad') + '">' + (v.integra ? '<b>Cadena íntegra.</b> ' + v.registros + ' registros verificados.' : '<b>Cadena rota</b> en el registro #' + v.roto_en + '.') + '</div>';
-  ev.forEach(e => { h += '<div class="log ' + (!v.integra && e.n >= v.roto_en ? 'broken' : '') + '"><b>#' + e.n + ' ' + esc(e.tipo) + '</b> ' + new Date(e.ts * 1000).toLocaleString('es-CL') + '<div>' + esc(e.texto) + '</div><div class="mut">' + esc(e.actor) + '</div><div class="hash">hash ' + e.hash.slice(0, 16) + '...<br>previo ' + e.prev_hash.slice(0, 16) + '...</div></div>'; });
-  return h;
+// Detalle de un equipo sin alerta
+async function verEq(id) { S.eqSel = id; S.lectE = null; S.serie = null; go('equipo'); await cargarEq(); }
+async function cargarEq() {
+  const id = S.eqSel;
+  try {
+    const [l, s] = await Promise.all([api('/equipos/' + id + '/lecturas?minutos=120'), api('/equipos/' + id + '/serie?horas=' + S.rango)]);
+    if (S.eqSel !== id) return; S.lectE = l; S.serie = s;
+  } catch (e) { toast(e.message); }
+  if (S.view === 'equipo') render(true);
 }
-async function vReportes() {
-  if (S.yo.rol === 'lectura') return '<h2>Reportes</h2><div class="card">El rol Lectura no puede exportar reportes.</div>';
-  const csv = await api('/reporte.csv?horas=24'), lineas = csv.trim().split('\n'), hash = lineas[lineas.length - 1].split(',')[1];
-  S.csv = csv;
-  return '<h2>Reportes</h2><div class="mut" style="margin-bottom:8px">Reporte para fiscalización. Incluye un código que permite comprobar que no fue alterado.</div><div class="card printarea"><b>Reporte de temperaturas, últimas 24h</b><div class="mut" style="margin:6px 0 4px">Código de verificación SHA-256</div><div class="hash">' + hash + '</div><div class="csv" style="margin-top:8px">' + esc(lineas.slice(0, 14).join('\n')) + '\n...</div></div><button class="btn" onclick="descargar()">Exportar CSV</button><button class="btn sec" onclick="window.print()">Exportar PDF</button>';
+function rango(h) { S.rango = h; S.serie = null; render(true); cargarEq(); }
+function vEquipo() {
+  const q = eqDe(S.eqSel); let h = atras('Volver al panel', "go('inicio')");
+  if (!q) return h + cargando();
+  const [c, t] = pillEq(q), s = S.serie;
+  h += '<span class="tag ' + c + '">' + t.toUpperCase() + '</span><h1>' + esc(q.nombre) + '</h1><div class="sub">' + subTxt(q) + '</div>' + tempGrande(q);
+  h += '<div class="det"><div><div class="card"><div class="ct">Últimas 2 horas</div>' + graf2h(S.lectE) + '</div>';
+  h += '<div class="card"><div class="row" style="margin-bottom:10px"><div class="ct" style="margin:0">Media por hora</div><div class="seg" role="group" aria-label="Período">' +
+    '<button class="' + (S.rango === 24 ? 'on' : '') + '" aria-pressed="' + (S.rango === 24) + '" onclick="rango(24)">24 h</button>' +
+    '<button class="' + (S.rango === 168 ? 'on' : '') + '" aria-pressed="' + (S.rango === 168) + '" onclick="rango(168)">7 días</button></div></div>' +
+    grafSerie(s, 'Temperatura media por hora') + '</div></div><div>';
+  if (s) {
+    h += '<div class="card"><div class="ct">Detección temprana (CUSUM)</div>';
+    if (s.linea_base_lista) {
+      const S1 = s.puntos.length ? s.puntos[s.puntos.length - 1].S : 0;
+      h += '<div class="row mut"><span>Suma acumulada</span><span class="num">' + fmt(S1, 2) + ' de ' + fmt(s.h, 2) + '</span></div>' +
+        '<div class="barra"><i style="width:' + Math.min(100, S1 / s.h * 100) + '%;' + (s.alarma ? 'background:var(--warn)' : '') + '"></i></div>' +
+        '<p class="mut" style="margin:6px 0 0">' + (s.alarma ? 'Sube de forma sostenida.' + (s.horas_al_limite ? ' Al ritmo actual llegaría al límite en unas ' + Math.round(s.horas_al_limite) + ' h.' : '')
+          : 'Sin señales de deriva.') + ' Lo normal de este equipo: ' + fmt(s.mu) + ' °C (± ' + fmt(s.sd, 2) + ').</p>';
+    } else {
+      h += '<p class="mut" style="margin:0">Aprendiendo lo normal de este equipo: ' + s.horas_disponibles + ' de ' + s.horas_base + ' horas.</p>' +
+        '<div class="barra"><i style="width:' + Math.min(100, s.horas_disponibles / s.horas_base * 100) + '%"></i></div>';
+    }
+    h += '</div>';
+  }
+  return h + '</div></div>';
+}
+
+// Alertas
+const estadoAlerta = a => a.estado !== 'abierta' ? ['ok', 'Cerrada · ' + esc(a.causa) + (a.t_conf_s !== null ? ' · ' + a.t_conf_s + ' s' : '')]
+  : a.recibida_ts ? ['warn', 'Recibida, falta la acción'] : a.escalada ? ['bad', 'Escalada, sin confirmar'] : ['bad', 'Sin confirmar'];
+async function vAlertas() {
+  const l = await api('/alertas'), act = l.filter(a => a.estado === 'abierta'), cer = l.filter(a => a.estado !== 'abierta');
+  const item = a => {
+    const [c, t] = estadoAlerta(a);
+    return '<button class="card item" onclick="verAlerta(' + a.id + ')"><div class="row"><span class="pill ' + (a.estado === 'abierta' ? TONO[a.tipo] : 'gray') + '" style="margin:0">' + CORTO[a.tipo] + '</span><span class="mut num">' + fecha(a.creada) + '</span></div>' +
+      '<div class="it-t">' + esc(a.equipo) + '</div><div class="mut">' + esc(a.mensaje) + '</div><div class="it-e c-' + (c === 'ok' ? 'mut' : c) + '">' + t + '</div></button>';
+  };
+  return hdr() + '<h2 class="titulo">Activas (' + act.length + ')</h2>' + (act.length ? '<div class="lst">' + act.map(item).join('') + '</div>' : '<div class="card vacio">No hay alertas activas.</div>') +
+    '<h2 class="titulo">Cerradas</h2>' + (cer.length ? '<div class="lst">' + cer.slice(0, 30).map(item).join('') + '</div>' : '<div class="card vacio">Todavía no hay alertas cerradas.</div>');
+}
+
+// Historial: reporte para fiscalización y bitácora encadenada
+async function vHistorial() {
+  let h = hdr() + '<div class="col">';
+  if (S.yo.rol !== 'lectura') {
+    const csv = S.csv = await api('/reporte.csv?horas=' + S.horasRep), ls = csv.trim().split('\n'), hash = ls[ls.length - 1].split(',')[1];
+    h += '<h2 class="titulo">Reporte para fiscalización</h2><div class="card printarea"><div class="row"><b>Temperaturas y alertas</b><div class="seg" role="group" aria-label="Período del reporte">' +
+      '<button class="' + (S.horasRep === 24 ? 'on' : '') + '" onclick="S.horasRep=24;render()">24 h</button><button class="' + (S.horasRep === 168 ? 'on' : '') + '" onclick="S.horasRep=168;render()">7 días</button></div></div>' +
+      '<p class="mut">Incluye un código SHA-256 que permite comprobar que el archivo no fue alterado.</p><div class="hash">' + esc(hash) + '</div>' +
+      '<div class="csv">' + esc(ls.slice(0, 10).join('\n')) + '\n…</div></div>' +
+      '<div class="btns"><button class="btn" onclick="window.print()">Descargar PDF</button><button class="btn sec" onclick="descargar()">CSV</button></div>';
+  }
+  const [ev, v] = await Promise.all([api('/bitacora?limite=60'), api('/bitacora/verificar')]);
+  h += '<h2 class="titulo">Bitácora</h2><div class="ban ' + (v.integra ? 'ok' : 'bad') + '" style="margin-bottom:16px"><div class="ban-t" style="font-size:15px">' +
+    (v.integra ? 'Cadena íntegra · ' + v.registros + ' registros verificados' : 'Cadena rota en el registro #' + v.roto_en) + '</div>' +
+    '<p class="mut" style="margin:4px 0 0">Cada registro guarda el SHA-256 del anterior. Si alguien cambia o borra uno, la cadena se rompe.</p></div>';
+  const tonoEv = t => ({'Alerta': 'bad', 'Acción': 'ok', 'Recepción': 'ok', 'Notificación': 'teal'})[t] || 'gray';
+  h += '<div class="tl">' + ev.map(e => '<div class="log d-' + tonoEv(e.tipo) + (!v.integra && e.n >= v.roto_en ? ' roto' : '') + '"><div class="row"><b>' + esc(e.tipo) + '</b><span class="mut num">' + fecha(e.ts) + '</span></div><div class="log-x">' + esc(e.texto) + '</div>' +
+    '<div class="log-m">' + esc(e.actor) + ' · #' + e.n + ' · <span class="hash">' + e.hash.slice(0, 12) + '…</span></div></div>').join('') + '</div>';
+  return h + '</div>';
 }
 function descargar() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.csv], {type: 'text/csv;charset=utf-8'})); a.download = 'nevvera_reporte.csv'; a.click();
 }
-async function vAjustes() {
-  const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno';
-  let h = '<h2>Ajustes</h2><div class="card"><b>' + esc(y.nombre) + '</b><div class="mut">Rol ' + esc(y.rol_texto) + '. Cada rol ve solo su local.</div>' + (dueno ? '<div class="mut" style="margin-top:4px">Verificación en 2 pasos: pendiente de implementar.</div>' : '') + '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
-  h += '<div class="card"><b>Reglas por equipo</b>';
-  S.estado.equipos.forEach(q => { h += '<div class="row" style="margin-top:6px"><span>' + esc(q.nombre) + '</span><span class="mut">Límite ' + fmt(q.limite_c, 0) + '°C, ' + q.tolerancia_min + 'min</span></div>'; });
-  h += dueno ? '<div class="row" style="margin-top:8px"><span>Tolerancia de todos</span><span><input type="number" id="tol" min="5" max="60" value="' + S.estado.equipos[0].tolerancia_min + '"> min <button class="btn sm" onclick="guardarTol()">Guardar</button></span></div>' : '<div class="mut" style="margin-top:4px">Solo el Dueño puede cambiar las reglas.</div>';
-  h += '</div><div class="card"><b>Avisos por WhatsApp</b><label class="sw" style="margin-top:6px"><span>Recibir avisos en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label><div class="mut" style="margin-top:4px">Solo con su consentimiento y se puede retirar cuando quiera. El correo siempre se mantiene.</div></div>';
-  h += '<div class="card"><b>Mis datos, Ley 21.719</b><div class="mut">Nevvera no guarda RUT, dirección ni ubicación del personal.</div></div>';
+
+// Local y cuenta
+async function vLocal() {
+  const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno', e = S.estado;
+  let h = hdr() + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
+    '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
+    (dueno ? '<p class="mut">Verificación en dos pasos: pendiente de implementar.</p>' : '') + '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
+  h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min</span></div>').join('') +
+    (dueno ? '<div class="row" style="margin-top:10px"><label for="tol">Tolerancia de todos (min)</label><span><input type="number" id="tol" min="5" max="60" value="' + e.equipos[0].tolerancia_min + '"> <button class="btn sm" style="margin:0" onclick="guardarTol()">Guardar</button></span></div>'
+      : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
+  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
+    '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
+  h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
+    blk('Mis datos (Ley 21.719)', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
   if (S.salud && S.salud.demo) {
     const ob = await api('/dev/outbox').catch(() => []);
-    h += '<div class="card"><b>Mensajes enviados (modo demostración)</b><div class="mut">En demostración los avisos no salen, se guardan aquí.</div>' + (ob.length ? ob.slice(0, 8).map(m => '<div class="log"><b>' + esc(m.canal) + '</b> a ' + esc(m.destino) + '<div>' + esc(m.texto) + '</div></div>').join('') : '<div class="mut">Sin mensajes.</div>') + '</div>';
+    h += '<h2 class="titulo">Mensajes enviados (demostración)</h2><div class="card"><p class="mut" style="margin-top:0">En demostración los avisos no salen: se guardan aquí.</p>' +
+      (ob.length ? ob.slice(0, 8).map(m => '<div class="msg"><div class="row"><span class="pill ' + (m.canal === 'whatsapp' ? 'ok' : 'gray') + '" style="margin:0">' + (m.canal === 'whatsapp' ? 'WhatsApp' : m.canal === 'sms' ? 'SMS' : 'Correo') + '</span><span class="mut">' + esc(m.destino) + '</span></div><p>' + esc(m.texto) + '</p></div>').join('') : '<div class="vacio">Sin mensajes.</div>') + '</div>';
   }
-  return h;
+  return h + '</div>';
 }
 async function guardarTol() {
   const t = +document.getElementById('tol').value;
-  try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + 'min guardada'); render(); }
+  try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + ' min guardada'); render(); }
   catch (e) { toast(e.message); }
 }
 async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
 
-const NAV = [['inicio', '🏠', 'Inicio'], ['bitacora', '📒', 'Bitácora'], ['reportes', '📄', 'Reportes'], ['ajustes', '⚙️', 'Ajustes']];
+// Navegación y dibujo
+function pintarNav() {
+  const n = S.estado ? S.estado.alertas_abiertas.length : 0;
+  document.getElementById('nav').innerHTML = !S.yo ? '' : [['inicio', 'Panel'], ['alertas', 'Alertas'], ['historial', 'Historial'], ['local', 'Local']]
+    .map(([v, t]) => '<button class="' + (S.tab === v ? 'on' : '') + '" ' + (S.tab === v ? 'aria-current="page" ' : '') + 'onclick="go(\'' + v + '\')">' + t +
+      (v === 'alertas' && n ? '<span class="badge" aria-label="' + n + ' activas">' + n + '</span>' : '') + '</button>').join('');
+}
+const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal};
 async function render(suave) {
-  const main = document.getElementById('main'), nav = document.getElementById('nav');
-  if (!S.yo) { main.innerHTML = vLogin(); nav.innerHTML = ''; document.getElementById('rolebtn').hidden = true; return; }
-  document.getElementById('rolebtn').hidden = false; document.getElementById('rolebtn').textContent = 'Rol: ' + S.yo.rol_texto;
-  if (S.estado) { document.getElementById('localname').textContent = S.estado.local; document.getElementById('nodos').textContent = S.estado.nodos.reportando + ' de ' + S.estado.nodos.total + ' nodos reportando'; }
-  const top = main.scrollTop, v = S.view; let html;
-  try {
-    html = {inicio: vInicio, equipo: vEquipo, confirmar: vConfirmar, listo: vListo, bitacora: vBitacora, reportes: vReportes, ajustes: vAjustes}[v]();
-    if (html instanceof Promise) html = await html;
-  } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
+  const main = document.getElementById('main');
+  pintarNav();
+  document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
+  if (!S.yo) { main.innerHTML = vLogin(); return; }
+  const top = main.scrollTop, v = S.view, foco = document.activeElement && document.activeElement.id;
+  let html;
+  try { html = await VISTAS[v](); } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
   if (v !== S.view) return;
-  main.innerHTML = html; if (suave) main.scrollTop = top;
-  const tab = ['inicio', 'equipo', 'confirmar', 'listo'].includes(v) ? 'inicio' : v;
-  nav.innerHTML = NAV.map(n => '<button class="' + (tab === n[0] ? 'on' : '') + '" onclick="go(\'' + n[0] + '\')"><span>' + n[1] + '</span>' + n[2] + '</button>').join('');
+  main.innerHTML = html;
+  if (suave) main.scrollTop = top;
+  if (foco) { const el = document.getElementById(foco); if (el) el.focus(); }
+  tic();
 }
 
+// Contadores que se actualizan cada segundo sin redibujar
+function tic() {
+  const a = document.getElementById('act'); if (a) a.textContent = 'Actualizado hace ' + dur((Date.now() - S.tras) / 1000);
+  document.querySelectorAll('.cd').forEach(e => { const r = Math.max(0, Math.round(+e.dataset.fin - ahoraSrv())); e.textContent = r ? '(quedan ' + pad(Math.floor(r / 60)) + ':' + pad(r % 60) + ')' : ''; });
+  if (S.view === 'accion' && S.t0) {
+    const el = Math.floor((Date.now() - S.t0) / 1000), tb = document.getElementById('tb'), tl = document.getElementById('tl');
+    if (tb) { tb.style.width = Math.min(100, el / 90 * 100) + '%'; tb.style.background = el > 90 ? 'var(--bad)' : el > 60 ? 'var(--warn)' : 'var(--ok)'; }
+    if (tl) tl.textContent = el + ' s de 90 s';
+  }
+}
+setInterval(tic, 1000);
 setInterval(() => {
-  document.querySelectorAll('.cd').forEach(e => { const r = Math.max(0, +e.dataset.r - Math.floor((Date.now() - S.tras) / 1000)); e.textContent = pad(Math.floor(r / 60)) + ':' + pad(r % 60); });
-  if (S.view === 'confirmar' && S.t0) { const el = Math.floor((Date.now() - S.t0) / 1000), tb = document.getElementById('tb'); if (tb) { tb.style.width = Math.min(100, el / 90 * 100) + '%'; tb.style.background = el > 90 ? '#b91c1c' : el > 60 ? '#b45309' : '#15803d'; } const tl = document.getElementById('tl'); if (tl) tl.textContent = el + 's de 90s'; }
-}, 1000);
-setInterval(() => { if (S.yo && (S.view === 'inicio' || S.view === 'equipo')) refrescar(); }, 5000);
+  if (!S.yo) return;
+  if (['inicio', 'equipo', 'alerta'].includes(S.view)) refrescar();
+  if (S.view === 'alerta') cargarAlerta();
+}, 5000);
 
 (async function () {
   try { S.salud = await (await fetch('/api/salud')).json(); } catch (e) {}
-  // Solo en modo demostración: #demo/clave/vista abre directo esa pantalla (sirve para tomar capturas)
+  // Solo en modo demostración: #demo/clave/vista[/id] abre directo esa pantalla (sirve para capturas)
   const m = location.hash.match(/^#demo\/([\w-]+)\/(\w+)(?:\/(\d+))?$/);
   if (m && S.salud && S.salud.demo) localStorage.setItem(CLAVE, m[1]);
   if (localStorage.getItem(CLAVE)) { try { S.yo = await api('/yo'); await refrescar(); } catch (e) {} }
   if (m && S.yo && S.salud.demo) {
-    if (m[2] === 'confirmar') { const a = S.estado.alertas_abiertas[0]; if (a) await abrirAlerta(a.id); }
-    else if (m[2] === 'equipo') { await verEq(+m[3] || 3); }
-    else S.view = m[2];
+    const v = {confirmar: 'alerta', bitacora: 'historial', reportes: 'historial', ajustes: 'local'}[m[2]] || m[2];
+    if (v === 'alerta') { const a = +m[3] || (S.estado.alertas_abiertas[0] || {}).id; if (a) return verAlerta(a); }
+    else if (v === 'equipo') return verEq(+m[3] || 3);
+    else if (VISTAS[v]) { S.view = v; if (TABS.includes(v)) S.tab = v; }
   }
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
