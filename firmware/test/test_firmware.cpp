@@ -1,8 +1,8 @@
-// Pruebas en el PC de la lógica del nodo. Compilar y correr:  g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
+// Pruebas en el PC de la lógica del nodo. Compilar y correr desde firmware/test:  g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
 #include <assert.h>
 #include <stdio.h>
-#include "buffer_circular.h"
-#include "alarma_local.h"
+#include "../nevvera_nodo/buffer_circular.h"
+#include "../nevvera_nodo/alarma_local.h"
 
 static Lectura lect(uint32_t ts, int16_t c) { return Lectura{ts / 30, ts, c}; }
 

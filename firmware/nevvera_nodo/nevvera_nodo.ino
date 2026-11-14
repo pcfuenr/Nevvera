@@ -1,6 +1,6 @@
 // Nodo Nevvera para ESP32 con sonda DS18B20.
 // ESTADO: escrito pero NO compilado ni probado en hardware. La lógica del buffer y de la alarma
-// (buffer_circular.h y alarma_local.h) sí tiene pruebas en el PC, ver test_firmware.cpp.
+// (buffer_circular.h y alarma_local.h) sí tiene pruebas en el PC, ver ../test/test_firmware.cpp.
 // Bibliotecas: OneWire, DallasTemperature, WiFi, HTTPClient (incluidas o instalables desde el gestor de Arduino).
 // PENDIENTE: el buffer vive en RAM, se pierde si el nodo se queda sin energía. El diseño pide flash (LittleFS o NVS).
 #include <WiFi.h>
@@ -12,6 +12,9 @@
 #include "config.h"
 #include "buffer_circular.h"
 #include "alarma_local.h"
+#ifndef SERVIDOR_CA_PEM
+#error "Configure SERVIDOR_CA_PEM con la CA del servidor HTTPS en config.h"
+#endif
 
 static const uint32_t PASO_S = 30;
 static const size_t LOTE_MAX = 500;
@@ -41,7 +44,7 @@ void enviar_pendientes() {
     }
     json += "]}";
     WiFiClientSecure cliente;
-    cliente.setInsecure();   // PENDIENTE: fijar el certificado del servidor, esto no valida el TLS
+    cliente.setCACert(SERVIDOR_CA_PEM);
     HTTPClient http;
     http.begin(cliente, SERVIDOR_URL);
     http.addHeader("Content-Type", "application/json");

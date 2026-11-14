@@ -3,6 +3,10 @@
 #define WIFI_SSID      "nombre-de-la-red"
 #define WIFI_CLAVE     "clave-de-la-red"
 #define SERVIDOR_URL   "https://nevvera.ejemplo.cl/api/lecturas"
+// Pegue el certificado PEM de la CA que firma su servidor; no desactive su validación.
+#define SERVIDOR_CA_PEM "-----BEGIN CERTIFICATE-----\n" \
+    "REEMPLAZAR_POR_LA_CA_DEL_SERVIDOR\n" \
+    "-----END CERTIFICATE-----\n"
 #define TOKEN_NODO     "token-unico-de-este-nodo"
 #define PIN_SONDA      4      // DS18B20 con resistencia de 4,7k entre datos y 3,3V
 #define PIN_BUZZER     26

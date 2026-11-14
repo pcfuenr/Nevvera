@@ -10,11 +10,12 @@ venv/
 # Datos locales del MVP
 *.db
 outbox*.jsonl
+nevvera.key
 
 # Firmware: credenciales reales y binarios de prueba
-firmware/config.h
-firmware/test_firmware
-firmware/test_firmware.exe
+firmware/nevvera_nodo/config.h
+firmware/test/test_firmware
+firmware/test/test_firmware.exe
 
 # Entorno
 .env
