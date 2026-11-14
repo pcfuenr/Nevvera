@@ -16,6 +16,8 @@ class Config:
     watchdog_segundos: int = 30        # cada cuánto corre el vigilante, 0 lo desactiva
     silencio_min: int = 5
     escalamiento_min: int = 10
+    recuperacion_min: int = 5          # tiempo continuo bajo el límite para resolver una excursión
+    persistencia_min: int = 15         # aviso único si sigue alta después de registrar la acción
     base_horas: int = 72
     min_lecturas_hora: int = 20        # una hora con menos lecturas no cuenta para CUSUM
     k: float = 0.5
@@ -24,6 +26,7 @@ class Config:
     zona: str = "America/Santiago"
     turno1_desde: int = 8
     turno1_hasta: int = 20
+    secret_key_file: str = "data/nevvera.key"
 
     @classmethod
     def desde_entorno(cls):
@@ -32,6 +35,9 @@ class Config:
         c.canales = os.getenv("NEVVERA_CANALES", c.canales)
         c.outbox = os.getenv("NEVVERA_OUTBOX", c.outbox)
         c.dev = os.getenv("NEVVERA_DEV", "0") == "1"
+        c.secret_key_file = os.getenv("NEVVERA_SECRET_KEY_FILE", c.secret_key_file)
         c.watchdog_segundos = int(os.getenv("NEVVERA_WATCHDOG_S", c.watchdog_segundos))
         c.base_horas = int(os.getenv("NEVVERA_BASE_HORAS", c.base_horas))
+        c.recuperacion_min = max(1, int(os.getenv("NEVVERA_RECUPERACION_MIN", c.recuperacion_min)))
+        c.persistencia_min = max(1, int(os.getenv("NEVVERA_PERSISTENCIA_MIN", c.persistencia_min)))
         return c

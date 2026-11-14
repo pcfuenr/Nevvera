@@ -2,20 +2,24 @@
 import os
 import threading
 import time
+import secrets
+from typing import Literal
 from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, event, select
+from sqlalchemy import create_engine, event, inspect, select, text, or_, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from . import servicio
 from .canales import crear_canales
 from .config import Config
-from .modelos import Alerta, Base, Equipo, Evento, Local, Nodo, Usuario
+from .modelos import Alerta, Base, Equipo, Evento, Local, Nodo, Usuario, SesionAcceso
+from . import seguridad
+import pyotp
 from .seed import sembrar
 
 ESTATICOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -34,11 +38,31 @@ class LoteIn(BaseModel):
 class ConfirmarIn(BaseModel):
     causa: str
     acciones: list[str]
+    nota: str | None = Field(None, max_length=140)      # opcional y corta: sin texto libre extenso (§5.3)
 
 
 class ReglaIn(BaseModel):
     tolerancia_min: int = Field(ge=5, le=60)
     limite_c: float = Field(ge=-30, le=15)
+    aceptar_menos_exigente: bool = False
+
+
+class EquipoIn(ReglaIn):
+    nombre: str = Field(min_length=1, max_length=80)
+    tipo: Literal['camara', 'vitrina', 'congelador']
+
+
+class LocalIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=80)
+
+
+class LoginIn(BaseModel):
+    clave: str = Field(max_length=256)
+    codigo: str = Field(default='', max_length=12)
+
+
+class CodigoIn(BaseModel):
+    codigo: str = Field(max_length=12)
 
 
 class ConsentimientoIn(BaseModel):
@@ -47,6 +71,20 @@ class ConsentimientoIn(BaseModel):
 
 class TickIn(BaseModel):
     ahora: int | None = None
+
+
+def migrar(engine):
+    """Agrega a las tablas existentes las columnas nuevas que admiten nulos. create_all solo crea tablas que
+    faltan, así una base creada con una versión anterior sigue funcionando sin borrar sus datos."""
+    insp = inspect(engine)
+    with engine.begin() as c:
+        for tabla in Base.metadata.sorted_tables:
+            if not insp.has_table(tabla.name):
+                continue
+            existentes = {col["name"] for col in insp.get_columns(tabla.name)}
+            for col in tabla.columns:
+                if col.name not in existentes and col.nullable:
+                    c.execute(text(f"ALTER TABLE {tabla.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"))
 
 
 def crear_app(cfg=None, reloj=time.time):
@@ -63,6 +101,7 @@ def crear_app(cfg=None, reloj=time.time):
     else:
         engine = create_engine(cfg.database_url, pool_size=10, pool_pre_ping=True)
     Base.metadata.create_all(engine)
+    migrar(engine)
 
     escritura = threading.RLock()       # un solo escritor a la vez, el MVP corre con 1 proceso
     canales = crear_canales(cfg)
@@ -71,8 +110,12 @@ def crear_app(cfg=None, reloj=time.time):
     @contextmanager
     def escribir():
         with escritura, Session(engine) as s:
-            yield s
-            s.commit()
+            try:
+                yield s
+                s.commit()
+            except HTTPException:
+                s.rollback()
+                raise
 
     def vigilar():
         while not parar.wait(cfg.watchdog_segundos):
@@ -90,6 +133,13 @@ def crear_app(cfg=None, reloj=time.time):
         parar.set()
 
     app = FastAPI(title="Nevvera MVP", version="0.1", lifespan=vida)
+    @app.middleware("http")
+    async def no_cache_api(request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith('/api/'):
+            response.headers['Cache-Control'] = 'no-store'
+        return response
+
     app.state.cfg, app.state.reloj, app.state.engine, app.state.escribir = cfg, reloj, engine, escribir
     if cfg.dev:
         with escribir() as db:
@@ -99,12 +149,101 @@ def crear_app(cfg=None, reloj=time.time):
         clave = request.headers.get("x-api-key")
         if not clave:
             raise HTTPException(401, "Falta la clave de acceso")
-        u = db.scalars(select(Usuario).where(Usuario.key_hash == servicio.sha(clave))).first()
+        digest = servicio.sha(clave)
+        sesion = db.get(SesionAcceso, digest)
+        u = db.get(Usuario, sesion.usuario_id) if sesion and sesion.expira > int(app.state.reloj()) else None
+        if not u:
+            u = db.scalars(select(Usuario).where(Usuario.key_hash == digest)).first()
+            if u and u.totp_secret:
+                raise HTTPException(401, "Ingrese su clave y el código de verificación")
         if not u:
             raise HTTPException(401, "Clave de acceso inválida")
+        if u.rol == 'dueno' and not cfg.dev and not u.totp_secret and request.url.path not in (
+                '/api/yo', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
+            raise HTTPException(403, 'Active la verificación en dos pasos desde Mi local')
         if roles and u.rol not in roles:
+            denegado(u, request)
             raise HTTPException(403, "Su rol no permite esta acción")
         return u
+
+    def denegado(u, request):
+        # Transacción propia: el rechazo de la operación no revierte la auditoría.
+        with escribir() as audit:
+            servicio.registrar(audit, "Acceso denegado", request.method + ' ' + request.url.path,
+                               servicio.actor_usuario(u), int(app.state.reloj()))
+
+    def nueva_sesion(db, u, ahora):
+        for s in db.scalars(select(SesionAcceso).where(SesionAcceso.expira <= ahora)).all():
+            db.delete(s)
+        token = secrets.token_urlsafe(32)
+        db.add(SesionAcceso(token_hash=servicio.sha(token), usuario_id=u.id, expira=ahora + 8 * 3600))
+        return token
+
+    def fallo_codigo(db, u, ahora):
+        u.auth_fallos = (u.auth_fallos or 0) + 1
+        if u.auth_fallos >= 5:
+            u.auth_bloqueo, u.auth_fallos = ahora + 300, 0
+        servicio.registrar(db, 'Acceso denegado', 'Código de verificación inválido', servicio.actor_usuario(u), ahora)
+        return JSONResponse({'detail': 'Código inválido o ya utilizado. Tras 5 intentos se bloquea durante 5 min.'}, status_code=401)
+
+    @app.post('/api/auth/sesion')
+    def iniciar_sesion(datos: LoginIn):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = db.scalars(select(Usuario).where(Usuario.key_hash == servicio.sha(datos.clave))).first()
+            if not u:
+                raise HTTPException(401, 'Credenciales inválidas')
+            if u.auth_bloqueo and u.auth_bloqueo > ahora:
+                raise HTTPException(429, 'Espere 5 minutos antes de volver a intentar')
+            if u.totp_secret:
+                contador = seguridad.verificar_codigo(cfg, u.totp_secret, datos.codigo, ahora, u.totp_ultimo)
+                if contador is None:
+                    return fallo_codigo(db, u, ahora)
+                u.totp_ultimo = contador
+            u.auth_fallos, u.auth_bloqueo = 0, None
+            token = nueva_sesion(db, u, ahora)
+            servicio.registrar(db, 'Sesión', 'Inicio de sesión', servicio.actor_usuario(u), ahora)
+            return {'token': token}
+
+    @app.post('/api/auth/salir')
+    def cerrar_sesion(request: Request):
+        with escribir() as db:
+            usuario_de(db, request)
+            sesion = db.get(SesionAcceso, servicio.sha(request.headers.get('x-api-key', '')))
+            if sesion:
+                db.delete(sesion)
+        return {'ok': True}
+
+    @app.post('/api/auth/totp/preparar')
+    def preparar_totp(request: Request):
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            if u.totp_secret:
+                raise HTTPException(409, 'La verificación ya está activada')
+            secret = pyotp.random_base32()
+            u.totp_pending = seguridad.cifrador(cfg).encrypt(secret.encode()).decode()
+            u.totp_pending_ts = int(app.state.reloj())
+            return {'secreto': secret, 'uri': pyotp.TOTP(secret).provisioning_uri(name=u.nombre, issuer_name='Nevvera')}
+
+    @app.post('/api/auth/totp/activar')
+    def activar_totp(datos: CodigoIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            if u.auth_bloqueo and u.auth_bloqueo > ahora:
+                raise HTTPException(429, 'Espere 5 minutos antes de volver a intentar')
+            if u.totp_secret or not u.totp_pending or ahora - u.totp_pending_ts > 600:
+                raise HTTPException(409, 'Vuelva a iniciar la configuración')
+            contador = seguridad.verificar_codigo(cfg, u.totp_pending, datos.codigo, ahora)
+            if contador is None:
+                return fallo_codigo(db, u, ahora)
+            u.totp_secret, u.totp_pending, u.totp_ultimo = u.totp_pending, None, contador
+            u.auth_fallos, u.auth_bloqueo = 0, None
+            for s in db.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == u.id)).all():
+                db.delete(s)
+            token = nueva_sesion(db, u, ahora)
+            servicio.registrar(db, 'Seguridad', 'Verificación en dos pasos activada', servicio.actor_usuario(u), ahora)
+            return {'token': token}
 
     def nodo_de(db, request):
         auth = request.headers.get("authorization", "")
@@ -148,6 +287,7 @@ def crear_app(cfg=None, reloj=time.time):
         with Session(engine) as db:
             u = usuario_de(db, request)
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
+                    "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
                     "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre}
 
     @app.get("/api/estado")
@@ -172,15 +312,56 @@ def crear_app(cfg=None, reloj=time.time):
             return servicio.serie_equipo(db, cfg, equipo_de(db, u, equipo_id), int(app.state.reloj()),
                                          max(1, min(horas, 168)))
 
+    @app.get("/api/equipos/{equipo_id}/lecturas")
+    def lecturas(equipo_id: int, request: Request, minutos: int = 120):
+        with Session(engine) as db:
+            u = usuario_de(db, request)
+            return servicio.lecturas_recientes(db, equipo_de(db, u, equipo_id), int(app.state.reloj()),
+                                               max(5, min(minutos, 1440)))
+
     @app.put("/api/equipos/{equipo_id}/regla")
     def cambiar_regla(equipo_id: int, regla: ReglaIn, request: Request):
         with escribir() as db:
             u = usuario_de(db, request, ["dueno"])
             e = equipo_de(db, u, equipo_id)
+            validar_limite(e.tipo, regla)
             e.tolerancia_min, e.limite_c = regla.tolerancia_min, regla.limite_c
             servicio.registrar(db, "Configuración", f"Regla de {e.nombre}: límite {servicio.fmt(e.limite_c, 0)}°C "
-                               f"y tolerancia de {e.tolerancia_min}min", "Dueño", int(app.state.reloj()))
+                               f"y tolerancia de {e.tolerancia_min}min", servicio.actor_usuario(u), int(app.state.reloj()))
         return {"ok": True}
+
+    def validar_limite(tipo, regla):
+        recomendado = -18 if tipo == 'congelador' else 5
+        if regla.limite_c > recomendado and not regla.aceptar_menos_exigente:
+            raise HTTPException(422, f"El límite recomendado es {recomendado} °C. Confirme explícitamente un valor menos exigente.")
+
+    @app.put('/api/local')
+    def editar_local(datos: LocalIn, request: Request):
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            nombre = datos.nombre.strip()
+            if not nombre:
+                raise HTTPException(422, 'Indique el nombre del local')
+            db.get(Local, u.local_id).nombre = nombre
+            servicio.registrar(db, 'Configuración', 'Nombre del local actualizado', servicio.actor_usuario(u), int(app.state.reloj()))
+        return {'ok': True}
+
+    @app.post('/api/equipos', status_code=201)
+    def crear_equipo(datos: EquipoIn, request: Request):
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            validar_limite(datos.tipo, datos)
+            nombre = datos.nombre.strip()
+            if not nombre:
+                raise HTTPException(422, 'Indique el nombre del equipo')
+            eq = Equipo(local_id=u.local_id, nombre=nombre, tipo=datos.tipo,
+                        limite_c=datos.limite_c, tolerancia_min=datos.tolerancia_min)
+            db.add(eq)
+            db.flush()
+            token = secrets.token_urlsafe(32)
+            db.add(Nodo(equipo_id=eq.id, token_hash=servicio.sha(token)))
+            servicio.registrar(db, 'Configuración', f'Equipo {eq.id} registrado: {eq.nombre}', servicio.actor_usuario(u), int(app.state.reloj()))
+            return {'id': eq.id, 'token_nodo': token}
 
     @app.get("/api/alertas")
     def alertas(request: Request, estado: str = "todas"):
@@ -201,6 +382,24 @@ def crear_app(cfg=None, reloj=time.time):
     def catalogo():
         return {"causas": servicio.CAUSAS, "acciones": servicio.ACCIONES}
 
+    @app.get("/api/alertas/{alerta_id}")
+    def alerta(alerta_id: int, request: Request):
+        with Session(engine) as db:
+            u = usuario_de(db, request)
+            return servicio.alerta_detalle(db, cfg, alerta_de(db, u, alerta_id), int(app.state.reloj()))
+
+    @app.post("/api/alertas/{alerta_id}/recibir")
+    def recibir(alerta_id: int, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno", "encargado"])
+            a = alerta_de(db, u, alerta_id)
+            try:
+                servicio.recibir(db, a, u, ahora)
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+            return servicio.alerta_detalle(db, cfg, a, ahora)
+
     @app.post("/api/alertas/{alerta_id}/abrir")
     def abrir(alerta_id: int, request: Request):
         ahora = int(app.state.reloj())
@@ -217,7 +416,7 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request, ["dueno", "encargado"])
             a = alerta_de(db, u, alerta_id)
             try:
-                servicio.confirmar(db, a, u, datos.causa, datos.acciones, ahora)
+                servicio.confirmar(db, a, u, datos.causa, datos.acciones, ahora, datos.nota)
             except ValueError as e:
                 raise HTTPException(422, str(e))
             return servicio.alerta_dict(a, db.get(Equipo, a.equipo_id), cfg, ahora)
@@ -225,9 +424,14 @@ def crear_app(cfg=None, reloj=time.time):
     @app.get("/api/bitacora")
     def bitacora(request: Request, limite: int = 50):
         with Session(engine) as db:
-            usuario_de(db, request)
-            filas = db.scalars(select(Evento).order_by(Evento.n.desc()).limit(max(1, min(limite, 500)))).all()
-            return [{"n": e.n, "ts": e.ts, "tipo": e.tipo, "texto": e.texto, "actor": e.actor,
+            u = usuario_de(db, request)
+            unico = db.scalar(select(func.count()).select_from(Local)) == 1
+            filtro = or_(Evento.local_id == u.local_id, Evento.local_id.is_(None)) if unico else Evento.local_id == u.local_id
+            filas = db.scalars(select(Evento).where(filtro).order_by(Evento.n.desc()).limit(max(1, min(limite, 500)))).all()
+            def nombre_actor(actor):
+                persona = db.get(Usuario, int(actor.split(':')[1])) if actor.startswith('usuario:') else None
+                return f'{persona.nombre} ({servicio.ROLES_TXT[persona.rol]})' if persona and persona.local_id == u.local_id else actor
+            return [{"n": e.n, "ts": e.ts, "tipo": e.tipo, "texto": e.texto, "actor": nombre_actor(e.actor),
                      "hash": e.hash, "prev_hash": e.prev_hash} for e in filas]
 
     @app.get("/api/bitacora/verificar")
@@ -249,7 +453,7 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             u.consent_wa = datos.whatsapp
             servicio.registrar(db, "Consentimiento", "Consentimiento de WhatsApp " +
-                               ("otorgado" if datos.whatsapp else "retirado"), servicio.ROLES_TXT[u.rol],
+                               ("otorgado" if datos.whatsapp else "retirado"), servicio.actor_usuario(u),
                                int(app.state.reloj()))
         return {"whatsapp": datos.whatsapp}
 

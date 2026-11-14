@@ -123,7 +123,7 @@ def test_confirmar_antes_de_10min_detiene_el_escalamiento(env):
     env.t += 60
     env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),
                json={"causa": "Puerta mal cerrada", "acciones": ["Cerré la puerta"]})
-    env.t += 20 * 60
+    env.t += 11 * 60
     env.mantener(3, lambda ts: 7.0)
     tick(env)
     assert len(env.outbox()) == antes
@@ -138,7 +138,7 @@ def test_confirmacion_mide_el_tiempo_desde_que_se_abre_la_alerta(env):
                    json={"causa": "Falla del compresor", "acciones": ["Llamé a servicio técnico", "Revisé el equipo"]})
     assert r.status_code == 200
     d = r.json()
-    assert d["estado"] == "confirmada" and d["t_conf_s"] == 74 and len(d["acciones"]) == 2
+    assert d["estado"] == "abierta" and d["accion_ts"] == env.t and d["t_conf_s"] == 74 and len(d["acciones"]) == 2
 
 
 def test_confirmacion_solo_acepta_el_catalogo_cerrado_y_una_vez(env):
@@ -196,6 +196,8 @@ def test_deriva_se_avisa_con_mas_de_24h_de_anticipacion(env_corto):
     assert (limite - temp_al_detectar) / pend >= 24
     a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
     assert a["tipo"] == "deriva" and "llegaría a 5°C" in a["mensaje"]
+    eq = env.estado()["equipos"][2]
+    assert eq["estado"] == "deriva" and abs(eq["pendiente_c_dia"] - pend * 24) < 0.3   # ≈ 1,2°C por día
     assert {m["texto"].split(".")[0] for m in env.outbox()} == {"AVISO TEMPRANO"}
 
 

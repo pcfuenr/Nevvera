@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from .modelos import Equipo, Local, Nodo, Usuario
 
-EQUIPOS = [("Cámara de mantención", "camara", 5), ("Congelador", "congelador", -15),
+EQUIPOS = [("Cámara de mantención", "camara", 5), ("Congelador", "congelador", -18),
            ("Vitrina de carnes", "vitrina", 5), ("Vitrina de pescados", "vitrina", 5)]
 
 
@@ -33,8 +33,9 @@ def sembrar(db, cfg, demo=False):
         tok = clave(f"nodo-e{i}-demo")
         db.add(Nodo(equipo_id=eq.id, token_hash=sha(tok)))
         cred["nodos"][nombre] = tok
-    usuarios = [("dueno", "Dueño", None, "dueno-demo"), ("encargado", "Encargado turno 1", 1, "encargado1-demo"),
-                ("encargado", "Encargado turno 2", 2, "encargado2-demo"), ("lectura", "Lectura", None, "lectura-demo")]
+    # Nombres ficticios, no corresponden a personas reales
+    usuarios = [("dueno", "Pedro Muñoz", None, "dueno-demo"), ("encargado", "Javiera Soto", 1, "encargado1-demo"),
+                ("encargado", "Camila Rojas", 2, "encargado2-demo"), ("lectura", "Diego Fuentes", None, "lectura-demo")]
     for n, (rol, nombre, turno, kd) in enumerate(usuarios, 1):
         k = clave(kd)
         db.add(Usuario(local_id=loc.id, rol=rol, nombre=nombre, correo=f"usuario{n}@ejemplo.cl",

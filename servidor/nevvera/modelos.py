@@ -67,6 +67,19 @@ class Usuario(Base):
     consent_wa: Mapped[bool] = mapped_column(Boolean, default=False)
     turno: Mapped[int] = mapped_column(Integer, nullable=True)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    totp_secret: Mapped[str] = mapped_column(Text, nullable=True)
+    totp_pending: Mapped[str] = mapped_column(Text, nullable=True)
+    totp_pending_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    totp_ultimo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    auth_fallos: Mapped[int] = mapped_column(Integer, nullable=True)
+    auth_bloqueo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+
+
+class SesionAcceso(Base):
+    __tablename__ = "sesion_acceso"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
+    expira: Mapped[int] = mapped_column(BigInteger)
 
 
 class Alerta(Base):
@@ -78,11 +91,18 @@ class Alerta(Base):
     creada: Mapped[int] = mapped_column(BigInteger)
     mensaje: Mapped[str] = mapped_column(Text)
     escalada_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    ultimo_aviso_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
     t_apertura: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    recibida_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)   # "Confirmar recepción": detiene el escalamiento
+    recibida_uid: Mapped[int] = mapped_column(ForeignKey("usuario.id"), nullable=True)
     confirmada_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    accion_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    resuelta_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    persistencia_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
     t_conf_s: Mapped[int] = mapped_column(Integer, nullable=True)
     causa: Mapped[str] = mapped_column(String(60), nullable=True)
     acciones: Mapped[str] = mapped_column(Text, nullable=True)
+    nota: Mapped[str] = mapped_column(String(140), nullable=True)            # nota opcional y corta de RF-7
     rol_conf: Mapped[str] = mapped_column(String(12), nullable=True)
 
 
@@ -106,5 +126,6 @@ class Evento(Base):
     tipo: Mapped[str] = mapped_column(String(24))
     texto: Mapped[str] = mapped_column(Text)
     actor: Mapped[str] = mapped_column(String(24))
+    local_id: Mapped[int] = mapped_column(Integer, nullable=True)
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))

@@ -22,7 +22,11 @@ services:
       DATABASE_URL: postgresql+psycopg://nevvera:cambiar-esta-clave@db:5432/nevvera
       NEVVERA_DEV: "1"          # claves demo. Quitar en producción
       NEVVERA_OUTBOX: /tmp/outbox.jsonl
+      NEVVERA_SECRET_KEY_FILE: /data/nevvera.key
+    volumes:
+      - seguridad:/data
     ports:
       - "8000:8000"
 volumes:
   datos:
+  seguridad:

@@ -4,6 +4,8 @@ Todas las funciones reciben la sesión de base de datos y la hora `ahora` (segun
 pruebas pueden simular horas y días sin esperar.
 """
 import hashlib
+import csv
+import io
 import json
 import time
 from collections import defaultdict
@@ -40,11 +42,18 @@ def _hash_evento(prev, n, ts, tipo, texto, actor):
     return sha("|".join([prev, str(n), str(ts), tipo, texto, actor]))
 
 
-def registrar(db, tipo, texto, actor, ts):
+def actor_usuario(usuario):
+    return f"usuario:{usuario.id}"
+
+
+def registrar(db, tipo, texto, actor, ts, local_id=None):
+    if local_id is None and actor.startswith("usuario:"):
+        usuario = db.get(Usuario, int(actor.split(":")[1]))
+        local_id = usuario.local_id if usuario else None
     ult = db.scalars(select(Evento).order_by(Evento.n.desc()).limit(1)).first()
     prev = ult.hash if ult else GENESIS
     n = (ult.n if ult else 0) + 1
-    db.add(Evento(n=n, ts=ts, tipo=tipo, texto=texto, actor=actor, prev_hash=prev,
+    db.add(Evento(n=n, ts=ts, tipo=tipo, texto=texto, actor=actor, local_id=local_id, prev_hash=prev,
                   hash=_hash_evento(prev, n, ts, tipo, texto, actor)))
     db.flush()
 
@@ -123,8 +132,13 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     """Envía por correo y WhatsApp al mismo tiempo. WhatsApp solo si la persona dio su consentimiento."""
     prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
     texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
+    if tipo == "persistencia":
+        texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
     envios = []
-    for u in _destinatarios(db, cfg, equipo, ahora, tipo == "escalamiento"):
+    destinatarios = _destinatarios(db, cfg, equipo, ahora, tipo == "escalamiento")
+    if tipo == "persistencia":
+        destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
+    for u in destinatarios:
         if u.correo:
             envios.append((u.id, "correo", u.correo))
         if u.consent_wa and u.telefono:
@@ -155,8 +169,8 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
         resumen = "Falló el envío por todos los canales"
     else:
         resumen = "Enviada por " + " y ".join("WhatsApp" if c == "whatsapp" else "correo" for c in ok)
-    registrar(db, "Notificación" if tipo == "inicial" else "Escalamiento", f"Alerta {alerta.id}. {resumen}",
-              "Sistema", ahora)
+    registrar(db, "Persistencia" if tipo == "persistencia" else "Notificación" if tipo == "inicial" else "Escalamiento", f"Alerta {alerta.id}. {resumen}",
+              "Sistema", ahora, equipo.local_id)
 
 
 # Alertas
@@ -175,9 +189,32 @@ def _crear_alerta(db, cfg, canales, equipo, tipo, mensaje, ahora):
     a = Alerta(equipo_id=equipo.id, tipo=tipo, creada=ahora, mensaje=mensaje)
     db.add(a)
     db.flush()
-    registrar(db, "Alerta", f"Alerta {a.id}. {TITULO[tipo]} en {equipo.nombre}. {mensaje}", "Sistema", ahora)
+    registrar(db, "Alerta", f"Alerta {a.id}. {TITULO[tipo]} en {equipo.nombre}. {mensaje}", "Sistema", ahora, equipo.local_id)
     notificar(db, cfg, canales, a, equipo, "inicial", ahora)
     return a
+
+
+def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
+    """Cierra solo el silencio recuperado con contacto y lecturas recientes.
+
+    La descarga de historial viejo no basta. No registra una acción humana ni
+    modifica las alertas de temperatura del mismo equipo.
+    """
+    if nodo.ultimo_contacto is None or nodo.ultima_ts is None:
+        return
+    if not (0 <= ahora - nodo.ultimo_contacto < cfg.silencio_min * 60
+            and 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60):
+        return
+    alerta = _abierta(db, nodo.equipo_id, "sin_datos")
+    if not alerta or nodo.ultima_ts <= alerta.creada or nodo.ultimo_contacto <= alerta.creada:
+        return
+    alerta.estado = "recuperada"
+    alerta.confirmada_ts = ahora
+    alerta.causa = "Conexión restablecida (cierre automático)"
+    alerta.rol_conf = "sistema"
+    equipo = db.get(Equipo, nodo.equipo_id)
+    registrar(db, "Recuperación", f"Alerta {alerta.id} cerrada automáticamente. "
+              f"{equipo.nombre} volvió a enviar lecturas recientes.", "Sistema", ahora, equipo.local_id)
 
 
 def medias_cerradas(db, cfg, equipo_id, ahora):
@@ -188,10 +225,69 @@ def medias_cerradas(db, cfg, equipo_id, ahora):
     return [f[0] for f in filas], [f[1] / f[2] for f in filas]
 
 
+def cusum_equipo(db, cfg, equipo, ahora):
+    """Medias horarias del equipo y su CUSUM, contando solo desde el último reinicio de la suma."""
+    horas, medias = medias_cerradas(db, cfg, equipo.id, ahora)
+    desde = next((i for i, hh in enumerate(horas) if hh >= equipo.cusum_desde), len(horas))
+    return horas, medias, deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde)
+
+
+def ventana_ritmo(res):
+    """Horas a usar para medir el ritmo de subida: desde el inicio de la deriva si hay alarma, si no las últimas 12."""
+    return deteccion.ventana_deriva(res["S"]) if res and res["alarma"] else 12
+
+
+def seguir_excursion(db, cfg, canales, nodo, ahora):
+    """Acción y resolución son eventos distintos; solo datos continuos prueban recuperación."""
+    if nodo.ultima_ts is None or nodo.ultimo_contacto is None or not (
+            0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60
+            and 0 <= ahora - nodo.ultimo_contacto < cfg.silencio_min * 60):
+        return
+    eq = db.get(Equipo, nodo.equipo_id)
+    ultima = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id,
+                       Lectura.ts <= ahora).order_by(Lectura.ts.desc()).limit(1)).first()
+    if not ultima:
+        return
+    a = _abierta(db, eq.id, "excursion")
+    if not a and ultima.temp > eq.limite_c:
+        # Compatibilidad: la versión anterior cerraba al registrar la acción.
+        anterior = db.scalars(select(Alerta).where(Alerta.equipo_id == eq.id,
+            Alerta.tipo == "excursion").order_by(Alerta.id.desc()).limit(1)).first()
+        if anterior and anterior.estado == "confirmada" and anterior.accion_ts is None:
+            bajo = db.execute(select(Lectura.ts).where(Lectura.nodo_id == nodo.id,
+                Lectura.ts >= anterior.creada, Lectura.ts <= ahora, Lectura.temp <= eq.limite_c).limit(1)).first()
+            if not bajo:
+                a = anterior
+                a.estado, a.accion_ts = "abierta", a.confirmada_ts
+                registrar(db, "Seguimiento", f"Alerta {a.id} reactivada: la acción registrada no recuperó la temperatura de {eq.nombre}.", "Sistema", ahora, eq.local_id)
+    if not a:
+        return
+    if ultima.temp <= eq.limite_c:
+        ventana = cfg.recuperacion_min * 60
+        filas = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id,
+            Lectura.ts >= max(a.creada, ultima.ts - ventana - 90), Lectura.ts <= ultima.ts)
+            .order_by(Lectura.ts.desc())).all()
+        desde = previa = ultima.ts
+        for ts, temp in filas:
+            if temp > eq.limite_c or previa - ts > 90:
+                break
+            desde = previa = ts
+        if ultima.ts - desde >= ventana:
+            a.estado, a.resuelta_ts = "resuelta", ahora
+            registrar(db, "Recuperación", f"Alerta {a.id} resuelta: {eq.nombre} permaneció {cfg.recuperacion_min} min dentro del rango.", "Sistema", ahora, eq.local_id)
+    elif a.accion_ts is not None and a.persistencia_ts is None and ahora - a.accion_ts >= cfg.persistencia_min * 60:
+        a.persistencia_ts = ahora
+        notificar(db, cfg, canales, a, eq, "persistencia", ahora)
+
+
 def evaluar(db, cfg, canales, equipo, ahora):
     """Revisa un equipo después de recibir lecturas. Solo alerta con datos recientes, no con historial."""
     nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id)).first()
-    if not nodo or nodo.ultima_ts is None or ahora - nodo.ultima_ts > cfg.ventana_vivo_min * 60:
+    if nodo:
+        cerrar_silencio_recuperado(db, cfg, nodo, ahora)
+        seguir_excursion(db, cfg, canales, nodo, ahora)
+        seguir_deriva(db, cfg, nodo, ahora)
+    if not nodo or nodo.ultima_ts is None or not 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60:
         return []
     creadas = []
     ult = [(r[0], r[1]) for r in db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
@@ -202,11 +298,9 @@ def evaluar(db, cfg, canales, equipo, ahora):
         msg = f"{equipo.nombre} lleva {dur // 60}min sobre {fmt(equipo.limite_c, 0)}°C. Ahora marca {fmt(ult[0][1])}°C."
         creadas.append(_crear_alerta(db, cfg, canales, equipo, "excursion", msg, ahora))
     if ult and ult[0][1] <= equipo.limite_c and not _abierta(db, equipo.id, "deriva"):
-        horas, medias = medias_cerradas(db, cfg, equipo.id, ahora)
-        desde = next((i for i, hh in enumerate(horas) if hh >= equipo.cusum_desde), len(horas))
-        res = deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde)
+        horas, medias, res = cusum_equipo(db, cfg, equipo, ahora)
         if res and res["alarma"] and horas[-1] >= ahora // 3600 - 3:
-            hl = deteccion.horas_al_limite(medias, equipo.limite_c)
+            hl = deteccion.horas_al_limite(medias, equipo.limite_c, ventana_ritmo(res))
             ritmo = f"Al ritmo actual llegaría a {fmt(equipo.limite_c, 0)}°C en unas {round(hl)}h." if hl else \
                 "La temperatura sube de forma sostenida."
             msg = f"{equipo.nombre} sube de forma sostenida. {ritmo} Revise el sello y la puerta hoy."
@@ -214,19 +308,42 @@ def evaluar(db, cfg, canales, equipo, ahora):
     return creadas
 
 
+def seguir_deriva(db, cfg, nodo, ahora):
+    """No reinicia el detector al actuar. Exige tres horas completas de recuperación."""
+    a = _abierta(db, nodo.equipo_id, "deriva")
+    if not a or nodo.ultima_ts is None or not 0 <= ahora - nodo.ultima_ts < cfg.silencio_min * 60:
+        return
+    eq = db.get(Equipo, nodo.equipo_id)
+    ultima = db.scalars(select(Lectura).where(Lectura.nodo_id == nodo.id, Lectura.ts == nodo.ultima_ts)).first()
+    if ultima is None or ultima.temp > eq.limite_c:
+        return
+    hs, medias, res = cusum_equipo(db, cfg, eq, ahora)
+    esperadas = list(range(ahora // 3600 - 3, ahora // 3600))
+    if (res and hs[-3:] == esperadas and hs[-3] * 3600 >= a.creada
+            and all(s < cfg.h for s in res["S"][-3:])
+            and all(m <= min(eq.limite_c, res["mu"] + res["sd"]) for m in medias[-3:])):
+        a.estado, a.resuelta_ts = "resuelta", ahora
+        registrar(db, "Recuperación", f"Alerta {a.id} resuelta: {eq.nombre} recuperó su comportamiento habitual durante 3 horas completas.", "Sistema", ahora, eq.local_id)
+
+
 def tick(db, cfg, canales, ahora):
     """Vigilante. Crea alertas por silencio de un nodo y escala las alertas sin confirmar."""
     nuevas = []
     for nodo in db.scalars(select(Nodo).where(Nodo.activo.is_(True))).all():
+        cerrar_silencio_recuperado(db, cfg, nodo, ahora)
+        seguir_excursion(db, cfg, canales, nodo, ahora)
+        seguir_deriva(db, cfg, nodo, ahora)
         if nodo.ultimo_contacto is None or ahora - nodo.ultimo_contacto < cfg.silencio_min * 60:
             continue
         eq = db.get(Equipo, nodo.equipo_id)
         if not _abierta(db, eq.id, "sin_datos") and not _hay_alerta_desde(db, eq.id, "sin_datos", nodo.ultimo_contacto):
             msg = f"{eq.nombre} no reporta hace {(ahora - nodo.ultimo_contacto) // 60}min. Puede ser un corte de luz o de WiFi."
             nuevas.append(_crear_alerta(db, cfg, canales, eq, "sin_datos", msg, ahora))
-    for a in db.scalars(select(Alerta).where(Alerta.estado == "abierta", Alerta.escalada_ts.is_(None))).all():
-        if ahora - a.creada >= cfg.escalamiento_min * 60:
-            a.escalada_ts = ahora
+    for a in db.scalars(select(Alerta).where(Alerta.estado == "abierta",
+                                             Alerta.recibida_ts.is_(None))).all():
+        if ahora - (a.ultimo_aviso_ts or a.escalada_ts or a.creada) >= cfg.escalamiento_min * 60:
+            a.escalada_ts = a.escalada_ts or ahora
+            a.ultimo_aviso_ts = ahora
             notificar(db, cfg, canales, a, db.get(Equipo, a.equipo_id), "escalamiento", ahora)
     return nuevas
 
@@ -234,28 +351,49 @@ def tick(db, cfg, canales, ahora):
 def abrir_alerta(db, alerta, usuario, ahora):
     if alerta.t_apertura is None:
         alerta.t_apertura = ahora
-        registrar(db, "Panel", f"Alerta {alerta.id} abierta en el panel", ROLES_TXT[usuario.rol], ahora)
+        registrar(db, "Panel", f"Alerta {alerta.id} abierta en el panel", actor_usuario(usuario), ahora)
 
 
-def confirmar(db, alerta, usuario, causa, acciones, ahora):
+def recibir(db, alerta, usuario, ahora):
+    """Paso 1 de RF-7: la persona confirma que vio la alerta. Se detiene el escalamiento, pero la alerta
+    sigue abierta mientras persista la condición. Repetirlo no cambia nada."""
     if alerta.estado != "abierta":
+        raise ValueError("La alerta ya fue cerrada")
+    if alerta.recibida_ts is not None:
+        return
+    alerta.recibida_ts, alerta.recibida_uid = ahora, usuario.id
+    registrar(db, "Recepción", f"Alerta {alerta.id} recibida. Se detuvo el escalamiento",
+              actor_usuario(usuario), ahora)
+
+
+def confirmar(db, alerta, usuario, causa, acciones, ahora, nota=None):
+    """Registra la acción; excursión y deriva esperan recuperación medida para cerrarse."""
+    if alerta.estado != "abierta" or alerta.accion_ts is not None:
         raise ValueError("La alerta ya fue confirmada")
     if causa not in CAUSAS:
         raise ValueError("La causa no está en el catálogo")
     if not acciones or any(a not in ACCIONES for a in acciones):
         raise ValueError("Las acciones no están en el catálogo")
-    alerta.estado = "confirmada"
+    nota = (nota or "").strip() or None
+    if nota and len(nota) > 140:
+        raise ValueError("La nota no puede pasar de 140 caracteres")
+    if alerta.recibida_ts is None:                 # registrar la acción implica que se vio la alerta
+        alerta.recibida_ts, alerta.recibida_uid = ahora, usuario.id
+    alerta.estado = "abierta" if alerta.tipo in ("excursion", "deriva") else "confirmada"
+    alerta.accion_ts = ahora
+    if alerta.tipo not in ("excursion", "deriva"):
+        alerta.resuelta_ts = ahora
     alerta.confirmada_ts = ahora
     alerta.causa = causa
     alerta.acciones = json.dumps(acciones, ensure_ascii=False)
+    alerta.nota = nota
     alerta.rol_conf = usuario.rol
     if alerta.t_apertura is not None:
         alerta.t_conf_s = max(0, ahora - alerta.t_apertura)
-    if alerta.tipo == "deriva":
-        db.get(Equipo, alerta.equipo_id).cusum_desde = ahora // 3600
     tiempo = f"en {alerta.t_conf_s}s" if alerta.t_conf_s is not None else "sin abrir el panel"
     registrar(db, "Acción", f"Alerta {alerta.id} confirmada {tiempo}. Causa: {causa.lower()}. "
-                            f"Acciones: {', '.join(a.lower() for a in acciones)}", ROLES_TXT[usuario.rol], ahora)
+                            f"Acciones: {', '.join(a.lower() for a in acciones)}" + (f". Nota: {nota}" if nota else ""),
+              actor_usuario(usuario), ahora)
 
 
 # Consultas para el panel
@@ -264,8 +402,41 @@ def alerta_dict(a, equipo, cfg, ahora):
     return {"id": a.id, "equipo_id": a.equipo_id, "equipo": equipo.nombre, "tipo": a.tipo, "estado": a.estado,
             "titulo": TITULO[a.tipo], "mensaje": a.mensaje, "creada": a.creada, "escalada": a.escalada_ts is not None,
             "t_apertura": a.t_apertura, "confirmada_ts": a.confirmada_ts, "t_conf_s": a.t_conf_s, "causa": a.causa,
-            "acciones": json.loads(a.acciones) if a.acciones else [],
-            "restante_s": max(0, cfg.escalamiento_min * 60 - (ahora - a.creada)) if a.estado == "abierta" else 0}
+            "accion_ts": a.accion_ts, "resuelta_ts": a.resuelta_ts, "persistencia_ts": a.persistencia_ts,
+            "recuperacion_min": cfg.recuperacion_min,
+            "recuperacion_texto": "3 horas completas con tendencia normal" if a.tipo == "deriva" else f"{cfg.recuperacion_min} min estables dentro del rango",
+            "acciones": json.loads(a.acciones) if a.acciones else [], "nota": a.nota, "recibida_ts": a.recibida_ts,
+            "restante_s": max(0, cfg.escalamiento_min * 60 - (ahora - a.creada))
+            if a.estado == "abierta" and a.recibida_ts is None else 0}
+
+
+def alerta_detalle(db, cfg, a, ahora):
+    """La alerta con a quién se avisó (por qué canal y a qué hora) y a quién se avisará si nadie la recibe."""
+    eq = db.get(Equipo, a.equipo_id)
+    d = alerta_dict(a, eq, cfg, ahora)
+    avisos = {}
+    for n, u in db.execute(select(Notificacion, Usuario).join(Usuario, Notificacion.usuario_id == Usuario.id)
+                           .where(Notificacion.alerta_id == a.id).order_by(Notificacion.id)).all():
+        e = avisos.setdefault((n.tipo, u.id), {"tipo": n.tipo, "nombre": u.nombre, "rol": ROLES_TXT[u.rol],
+                                               "ts": n.ts, "canales": [], "fallidos": []})
+        (e["canales"] if n.estado == "ok" else e["fallidos"]).append(n.canal)
+    d["avisos"] = list(avisos.values())
+    d["escala_ts"] = a.creada + cfg.escalamiento_min * 60
+    pendiente = a.estado == "abierta" and a.recibida_ts is None and a.escalada_ts is None
+    d["escala_a"] = [u.nombre for u in _destinatarios(db, cfg, eq, d["escala_ts"], True)] if pendiente else []
+    u = db.get(Usuario, a.recibida_uid) if a.recibida_uid else None
+    d["recibida_por"] = f"{u.nombre} ({ROLES_TXT[u.rol]})" if u else None
+    return d
+
+
+def lecturas_recientes(db, equipo, ahora, minutos):
+    """Lecturas crudas de los últimos `minutos`, de la más vieja a la más nueva, como pares [ts, temp]."""
+    nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id)).first()
+    desde = ahora - minutos * 60
+    filas = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id, Lectura.ts >= desde,
+                                                              Lectura.ts <= ahora).order_by(Lectura.ts)).all() if nodo else []
+    return {"equipo": equipo.nombre, "limite_c": equipo.limite_c, "desde": desde, "hasta": ahora,
+            "lecturas": [[ts, temp] for ts, temp in filas]}
 
 
 def estado_equipos(db, cfg, local_id, ahora):
@@ -283,22 +454,34 @@ def estado_equipos(db, cfg, local_id, ahora):
                 break
         hace = ahora - nodo.ultima_ts if nodo and nodo.ultima_ts else None
         contacto = ahora - nodo.ultimo_contacto if nodo and nodo.ultimo_contacto else None
+        sobre_desde = None
+        if ult and ult[1] > eq.limite_c:            # desde cuándo está sobre el límite sin bajar
+            rec = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
+                             .order_by(Lectura.ts.desc()).limit(400)).all()
+            sobre_desde = ult[0] - deteccion.duracion_excursion([(r[0], r[1]) for r in rec], eq.limite_c)
+        pend_dia = None
+        if estado == "deriva":                        # ritmo de subida, solo cuando hay deriva
+            _, medias, res = cusum_equipo(db, cfg, eq, ahora)
+            p = deteccion.pendiente(medias, ventana_ritmo(res))
+            pend_dia = round(p * 24, 2) if p is not None else None
         salida.append({"id": eq.id, "nombre": eq.nombre, "limite_c": eq.limite_c, "tolerancia_min": eq.tolerancia_min,
                        "temp": ult[1] if ult else None, "ts": ult[0] if ult else None, "estado": estado,
-                       "alerta_id": alerta.id if alerta else None, "ultima_hace_s": hace,
-                       "reportando": contacto is not None and contacto < cfg.silencio_min * 60})
+                       "alerta_id": alerta.id if alerta else None, "accion_ts": alerta.accion_ts if alerta else None, "ultima_hace_s": hace,
+                       "tipo": eq.tipo,
+                       "lectura_vigente": hace is not None and 0 <= hace < cfg.silencio_min * 60,
+                       "vigencia_s": cfg.silencio_min * 60,
+                       "reportando": contacto is not None and 0 <= contacto < cfg.silencio_min * 60,
+                       "sobre_desde": sobre_desde, "pendiente_c_dia": pend_dia})
     return salida
 
 
 def serie_equipo(db, cfg, equipo, ahora, horas=24):
-    hs, medias = medias_cerradas(db, cfg, equipo.id, ahora)
-    desde = next((i for i, hh in enumerate(hs) if hh >= equipo.cusum_desde), len(hs))
-    res = deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde)
+    hs, medias, res = cusum_equipo(db, cfg, equipo, ahora)
     puntos = []
     for i in range(max(0, len(hs) - horas), len(hs)):
         puntos.append({"hora": hs[i] * 3600, "media": round(medias[i], 3),
                        "S": round(res["S"][i], 3) if res else None})
-    hl = deteccion.horas_al_limite(medias, equipo.limite_c) if medias else None
+    hl = deteccion.horas_al_limite(medias, equipo.limite_c, ventana_ritmo(res)) if medias else None
     return {"equipo": equipo.nombre, "limite_c": equipo.limite_c, "k": cfg.k, "h": cfg.h, "puntos": puntos,
             "linea_base_lista": res is not None, "horas_base": cfg.base_horas, "horas_disponibles": len(hs),
             "mu": round(res["mu"], 3) if res else None, "sd": round(res["sd"], 3) if res else None,
@@ -311,21 +494,24 @@ def _iso(ts):
 
 def reporte_csv(db, cfg, local_id, ahora, horas=24):
     """Reporte para fiscalización. La última línea es el SHA-256 de todo lo anterior."""
-    filas = ["hora_utc,equipo,temperatura_media_C,lecturas"]
+    filas = [["hora_utc", "equipo", "temperatura_media_C", "lecturas"]]
     h1 = ahora // 3600
     equipos = db.scalars(select(Equipo).where(Equipo.local_id == local_id).order_by(Equipo.id)).all()
     for eq in equipos:
         for m in db.scalars(select(MediaHoraria).where(MediaHoraria.equipo_id == eq.id,
                                                       MediaHoraria.hora >= h1 - horas, MediaHoraria.hora < h1)
                             .order_by(MediaHoraria.hora)):
-            filas.append(f"{_iso(m.hora * 3600)},{eq.nombre},{m.suma / m.n:.2f},{m.n}")
-    filas.append("alerta,equipo,tipo,creada_utc,confirmada_utc,t_conf_s,causa,acciones")
+            filas.append([_iso(m.hora * 3600), eq.nombre, f"{m.suma / m.n:.2f}", m.n])
+    filas.append(["alerta", "equipo", "tipo", "creada_utc", "confirmada_utc", "t_conf_s", "causa", "acciones"])
     for a in db.scalars(select(Alerta).where(Alerta.creada >= ahora - horas * 3600).order_by(Alerta.id)):
         eq = db.get(Equipo, a.equipo_id)
         if eq.local_id != local_id:
             continue
         acc = " / ".join(json.loads(a.acciones)) if a.acciones else ""
-        filas.append(f"{a.id},{eq.nombre},{a.tipo},{_iso(a.creada)},{_iso(a.confirmada_ts) if a.confirmada_ts else ''},"
-                     f"{a.t_conf_s if a.t_conf_s is not None else ''},{a.causa or ''},{acc}")
-    cuerpo = "\n".join(filas)
+        cierre = a.resuelta_ts or (a.confirmada_ts if a.estado != "abierta" else None)
+        filas.append([a.id, eq.nombre, a.tipo, _iso(a.creada), _iso(cierre) if cierre else '',
+                      a.t_conf_s if a.t_conf_s is not None else '', a.causa or '', acc])
+    salida = io.StringIO(newline='')
+    csv.writer(salida, lineterminator='\n').writerows(filas)
+    cuerpo = salida.getvalue().removesuffix('\n')
     return cuerpo + "\nsha256," + sha(cuerpo) + "\n"

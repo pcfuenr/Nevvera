@@ -78,13 +78,13 @@ def test_sin_clave_se_rechaza_todo(env):
 
 
 def test_solo_el_dueno_cambia_las_reglas_y_queda_registrado(env):
-    cuerpo = {"tolerancia_min": 20, "limite_c": 6}
+    cuerpo = {"tolerancia_min": 20, "limite_c": 6, "aceptar_menos_exigente": True}
     assert env.c.put("/api/equipos/3/regla", json=cuerpo, headers=env.usuario("encargado1")).status_code == 403
     assert env.c.put("/api/equipos/3/regla", json={"tolerancia_min": 2, "limite_c": 6},
                      headers=env.usuario("dueno")).status_code == 422
     assert env.c.put("/api/equipos/3/regla", json=cuerpo, headers=env.usuario("dueno")).status_code == 200
     bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
-    assert bit[0]["tipo"] == "Configuración" and bit[0]["actor"] == "Dueño"
+    assert bit[0]["tipo"] == "Configuración" and bit[0]["actor"] == "Pedro Muñoz (Dueño)"
     assert verificar(env)["integra"]
 
 

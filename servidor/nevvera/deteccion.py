@@ -33,8 +33,20 @@ def cusum_serie(medias, base_n, k=0.5, h=4.77, desde=0):
     return {"mu": mu, "sd": sd, "S": serie, "alarma": serie[-1] > h, "primera": primera, "k": k, "h": h}
 
 
-def horas_al_limite(medias, limite, ventana=12):
-    """Horas que faltan para llegar al límite si la tendencia sigue igual (regresión lineal de las últimas horas)."""
+def ventana_deriva(serie_s, minimo=3, maximo=48):
+    """Horas desde que empezó la deriva según el CUSUM: desde la última hora en que S valía 0.
+
+    Es la estimación clásica del punto de cambio. Medir el ritmo solo en esas horas evita mezclarlo
+    con las horas planas de antes, que lo harían parecer más lento de lo que es.
+    """
+    i = len(serie_s) - 1
+    while i >= 0 and serie_s[i] > 0:
+        i -= 1
+    return max(minimo, min(len(serie_s) - 1 - i, maximo))
+
+
+def pendiente(medias, ventana=12):
+    """°C por hora de las últimas horas (regresión lineal). None si hay menos de 3 horas."""
     y = medias[-ventana:]
     n = len(y)
     if n < 3:
@@ -42,10 +54,15 @@ def horas_al_limite(medias, limite, ventana=12):
     xm = (n - 1) / 2
     ym = sum(y) / n
     sxx = sum((i - xm) ** 2 for i in range(n))
-    pend = sum((i - xm) * (v - ym) for i, v in enumerate(y)) / sxx
-    if pend <= 0.001:
+    return sum((i - xm) * (v - ym) for i, v in enumerate(y)) / sxx
+
+
+def horas_al_limite(medias, limite, ventana=12):
+    """Horas que faltan para llegar al límite si la tendencia sigue igual (regresión lineal de las últimas horas)."""
+    pend = pendiente(medias, ventana)
+    if pend is None or pend <= 0.001:
         return None
-    return max(1.0, (limite - y[-1]) / pend)
+    return max(1.0, (limite - medias[-1]) / pend)
 
 
 def duracion_excursion(lecturas_recientes, limite):
