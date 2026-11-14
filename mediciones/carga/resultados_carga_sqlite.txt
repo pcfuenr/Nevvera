@@ -1,5 +1,5 @@
-Medición de carga. Base sqlite, 120 nodos, 2026-11-04 01:36. Datos sintéticos, cliente y servidor en la misma máquina.
+Medición de carga. Base sqlite, 120 nodos, 2026-11-14 00:58. Datos sintéticos, cliente y servidor en la misma máquina.
 Máquina: x86_64, 12 núcleos, Python 3.12.3
-A. Ráfaga de 57600 lecturas: vaciado en 4.45s, 12937 lecturas por segundo, guardadas 57600. Latencia por envío p50 0.555s y p95 0.712s. Meta 200 lect/s o más y vaciado de 300s o menos: cumple.
-B. Régimen normal: 240 envíos, latencia p50 0.2574s, p95 0.3388s, máxima 0.3625s.
-C. Alerta de excursión, 40 muestras: alertas creadas 40, avisos 40. Latencia p50 0.027s, p95 0.031s, máxima 0.039s. Meta p95 de 60s o menos: cumple.
+A. Ráfaga de 57600 lecturas: vaciado en 1.19s, 48293 lecturas por segundo, guardadas 57600. Latencia por envío p50 0.144s y p95 0.195s. Meta 200 lect/s o más y vaciado de 300s o menos: cumple.
+B. Régimen normal: 240 envíos, latencia p50 0.0746s, p95 0.1026s, máxima 0.1064s.
+C. Alerta de excursión, 40 muestras: alertas creadas 40, avisos 40. Latencia p50 0.006s, p95 0.008s, máxima 0.01s. Meta p95 de 60s o menos: cumple.

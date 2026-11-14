@@ -1,0 +1,54 @@
+name: pruebas
+
+on: [push, pull_request]
+
+jobs:
+  servidor-sqlite:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: servidor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: servidor/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q --cov=nevvera --cov-report=term-missing --cov-fail-under=85
+
+  servidor-postgres:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: servidor
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: nevvera
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      NEVVERA_TEST_DB: postgresql+psycopg://postgres:nevvera@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: servidor/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q --cov=nevvera --cov-report=term-missing
+
+  firmware:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: firmware/test
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -I../nevvera_nodo -o test_firmware test_firmware.cpp && ./test_firmware

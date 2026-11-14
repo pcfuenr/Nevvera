@@ -1,22 +1,26 @@
-Pruebas del MVP con SQLite y cobertura. 2026-11-04 01:41
-..............................................                           [100%]
+Pruebas del servidor con SQLite y cobertura. 2026-11-14 01:00
+........................................................................ [ 94%]
+....                                                                     [100%]
 ================================ tests coverage ================================
 _______________ coverage: platform linux, python 3.12.3-final-0 ________________
+
 Name                   Stmts   Miss  Cover   Missing
 ----------------------------------------------------
 nevvera/__init__.py        0      0   100%
-nevvera/api.py           219     19    91%   55, 64, 78-83, 87-90, 132, 192, 266-270
+nevvera/api.py           391     36    91%   83, 93, 102, 121-126, 130-133, 177, 195, 222, 234, 236, 239, 243, 271, 340-347, 356, 373, 470-474
 nevvera/canales.py        47     21    55%   32-36, 39-48, 55-56, 59-64, 69
-nevvera/config.py         29      8    72%   30-37
-nevvera/deteccion.py      40      0   100%
+nevvera/config.py         37     12    68%   34-45
+nevvera/deteccion.py      47      0   100%
 nevvera/main.py            2      2     0%   2-4
-nevvera/modelos.py        83      0   100%
-nevvera/seed.py           36      7    81%   23, 48-53
-nevvera/servicio.py      225     12    95%   118, 153, 255, 294-302, 326
+nevvera/modelos.py       102      0   100%
+nevvera/seed.py           36      7    81%   23, 49-54
+nevvera/seguridad.py      23      0   100%
+nevvera/servicio.py      353     11    97%   127, 167, 255, 384, 484-490, 514
 ----------------------------------------------------
-TOTAL                    681     69    90%
-46 passed in 19.98s
+TOTAL                   1038     89    91%
+76 passed in 12.85s
 
-Pruebas del MVP con PostgreSQL 16 en Docker
-..............................................                           [100%]
-46 passed in 38.70s
+Pruebas del servidor con PostgreSQL 16 en Docker
+........................................................................ [ 94%]
+....                                                                     [100%]
+76 passed in 25.69s

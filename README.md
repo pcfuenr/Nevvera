@@ -23,6 +23,9 @@ cd servidor && docker compose up --build        # http://localhost:8000
 # Pruebas del servidor (con cobertura)
 cd servidor && pip install -r requirements-dev.txt && pytest --cov=nevvera
 
+# Las mismas pruebas en PostgreSQL
+NEVVERA_TEST_DB=postgresql+psycopg://usuario:clave@localhost:5432/base pytest --cov=nevvera
+
 # Simulador (desde la raíz del repo, con el servidor arriba)
 python simulador/simulador_nodos.py --escenario excursion --vivo
 
@@ -30,5 +33,7 @@ python simulador/simulador_nodos.py --escenario excursion --vivo
 python mediciones/carga/prueba_carga.py --db sqlite
 
 # Pruebas del firmware en el PC
-cd firmware && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
+cd firmware/test && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
 ```
+
+Las pruebas del servidor (SQLite y PostgreSQL) y del firmware corren solas en GitHub Actions con cada push (`.github/workflows/ci.yml`).

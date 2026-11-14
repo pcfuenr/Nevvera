@@ -1,5 +1,5 @@
 {
- "fecha": "2026-11-04 01:37",
+ "fecha": "2026-11-14 00:59",
  "base": "postgres",
  "nodos": 120,
  "concurrencia": 16,
@@ -7,26 +7,26 @@
  "A_rafaga": {
   "lecturas_enviadas": 57600,
   "lecturas_guardadas": 57600,
-  "vaciado_s": 16.23,
-  "lecturas_por_s": 3550,
-  "latencia_envio_p50_s": 2.127,
-  "latencia_envio_p95_s": 2.291,
+  "vaciado_s": 4.38,
+  "lecturas_por_s": 13145,
+  "latencia_envio_p50_s": 0.566,
+  "latencia_envio_p95_s": 0.726,
   "meta": "200 lect/s o más y vaciado de 300s o menos",
   "cumple": true
  },
  "B_regimen_normal": {
   "envios": 240,
-  "latencia_p50_s": 0.6295,
-  "latencia_p95_s": 0.7291,
-  "latencia_max_s": 0.7406
+  "latencia_p50_s": 0.1623,
+  "latencia_p95_s": 0.1948,
+  "latencia_max_s": 0.2115
  },
  "C_latencia_alerta": {
   "muestras": 40,
   "alertas_creadas": 40,
   "avisos_enviados": 40,
-  "p50_s": 0.071,
-  "p95_s": 0.081,
-  "max_s": 0.086,
+  "p50_s": 0.012,
+  "p95_s": 0.015,
+  "max_s": 0.019,
   "meta": "p95 de 60s o menos",
   "cumple": true
  }

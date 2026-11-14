@@ -37,6 +37,7 @@ from nevvera.servicio import sha                                   # noqa: E402
 
 PUERTO = 8099
 NODOS_POR_LOCAL = 4
+NODOS_C = 40
 LOCALES = 30
 
 
@@ -60,6 +61,19 @@ def sembrar(url):
                 db.add(eq)
                 db.flush()
                 db.add(Nodo(equipo_id=eq.id, token_hash=sha(f"tok{n}")))
+        # Local aparte con los 40 nodos de la parte C. Así sus 15min sobre el límite no se cruzan con la ráfaga.
+        loc = Local(nombre="Local C")
+        db.add(loc)
+        db.flush()
+        db.add(Usuario(local_id=loc.id, rol="encargado", nombre="Encargado C", correo="c@ejemplo.cl",
+                       telefono="+56900009999", consent_wa=True, turno=1, key_hash=sha("clavec")))
+        db.add(Usuario(local_id=loc.id, rol="encargado", nombre="Encargado C2", correo="c2@ejemplo.cl",
+                       telefono=None, consent_wa=False, turno=2, key_hash=sha("clavec2")))
+        for k in range(1, NODOS_C + 1):
+            eq = Equipo(local_id=loc.id, nombre=f"Equipo C{k}", tipo="vitrina", limite_c=5.0)
+            db.add(eq)
+            db.flush()
+            db.add(Nodo(equipo_id=eq.id, token_hash=sha(f"tokc{k}")))
         db.commit()
     return eng
 
@@ -125,7 +139,7 @@ def main():
         lat_b = []
         for ronda in range(2):
             inicio = time.time()
-            ts = ahora + 30 * (ronda + 1)
+            ts = int(time.time())          # hora real. La API rechaza lecturas con más de 5min de adelanto
             with ThreadPoolExecutor(a.concurrencia) as ex:
                 lat_b += [l[0] for l in ex.map(lambda k: post(f"tok{k}", [{"seq": ts // 30, "ts": ts, "temp_c": 3.1}]),
                                               range(1, nodos + 1))]
@@ -134,17 +148,20 @@ def main():
         res["B_regimen_normal"] = {"envios": len(lat_b), "latencia_p50_s": round(pct(lat_b, 50), 4),
                                    "latencia_p95_s": round(pct(lat_b, 95), 4), "latencia_max_s": round(max(lat_b), 4)}
 
-        # C. Latencia de alerta de excursión: se dejan 14min sobre el límite y la última lectura completa los 15min
+        # C. Latencia de alerta de excursión: se dejan 14min sobre el límite y la última lectura completa los 15min.
+        #    Usa horas reales que terminan 30s atrás, porque el servidor solo alerta con lecturas de los últimos 5min.
         lat_c = []
         creadas = 0
-        base = ahora + 120
-        for k in range(1, 41):
-            post(f"tok{k}", [{"seq": 10_000_000 + j, "ts": base + j * 30, "temp_c": 7.4} for j in range(28)])   # 13,5min
-            t, r = post(f"tok{k}", [{"seq": 10_000_100 + j, "ts": base + (28 + j) * 30, "temp_c": 7.4} for j in range(3)])
+        base = int(time.time()) // 30 * 30 - 31 * 30
+        for k in range(1, NODOS_C + 1):
+            post(f"tokc{k}", [{"seq": 10_000_000 + j, "ts": base + j * 30, "temp_c": 7.4} for j in range(28)])   # 13,5min
+            t, r = post(f"tokc{k}", [{"seq": 10_000_100 + j, "ts": base + (28 + j) * 30, "temp_c": 7.4} for j in range(3)])
             lat_c.append(t)
             creadas += len(r["alertas_nuevas"])
-        with open(f"{tmp}/outbox.jsonl", encoding="utf-8") as f:
-            avisos = sum(1 for _ in f)
+        avisos = 0
+        if os.path.exists(f"{tmp}/outbox.jsonl"):           # sin alertas no hay archivo, el resultado dirá NO cumple
+            with open(f"{tmp}/outbox.jsonl", encoding="utf-8") as f:
+                avisos = sum(1 for _ in f)
         res["C_latencia_alerta"] = {"muestras": len(lat_c), "alertas_creadas": creadas, "avisos_enviados": avisos,
                                     "p50_s": round(pct(lat_c, 50), 3), "p95_s": round(pct(lat_c, 95), 3),
                                     "max_s": round(max(lat_c), 3), "meta": "p95 de 60s o menos",
