@@ -10,7 +10,7 @@ import sys
 
 from sqlalchemy import select
 
-from .modelos import Equipo, Local, Nodo, Usuario
+from .modelos import Consentimiento, Equipo, Local, Nodo, Usuario
 
 EQUIPOS = [("Cámara de mantención", "camara", 5), ("Congelador", "congelador", -18),
            ("Vitrina de carnes", "vitrina", 5), ("Vitrina de pescados", "vitrina", 5)]
@@ -36,12 +36,17 @@ def sembrar(db, cfg, demo=False):
     # Nombres ficticios, no corresponden a personas reales
     usuarios = [("dueno", "Pedro Muñoz", None, "dueno-demo"), ("encargado", "Javiera Soto", 1, "encargado1-demo"),
                 ("encargado", "Camila Rojas", 2, "encargado2-demo"), ("lectura", "Diego Fuentes", None, "lectura-demo")]
+    ahora = int(time.time())
     for n, (rol, nombre, turno, kd) in enumerate(usuarios, 1):
         k = clave(kd)
-        db.add(Usuario(local_id=loc.id, rol=rol, nombre=nombre, correo=f"usuario{n}@ejemplo.cl",
-                       telefono=f"+5690000000{n}", consent_wa=rol != "lectura", turno=turno, key_hash=sha(k)))
+        u = Usuario(local_id=loc.id, rol=rol, nombre=nombre, correo=f"usuario{n}@ejemplo.cl",
+                    telefono=f"+5690000000{n}", consent_wa=rol != "lectura", turno=turno, key_hash=sha(k))
+        db.add(u)
+        db.flush()
+        if u.consent_wa:
+            db.add(Consentimiento(usuario_id=u.id, canal="whatsapp", otorgado=True, ts=ahora))
         cred["usuarios"][nombre] = k
-    registrar(db, "Sistema", "Inicio del monitoreo del local con 4 equipos", "Sistema", int(time.time()))
+    registrar(db, "Sistema", "Inicio del monitoreo del local con 4 equipos", "Sistema", ahora)
     return cred
 
 

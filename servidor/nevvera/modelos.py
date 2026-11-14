@@ -82,6 +82,26 @@ class SesionAcceso(Base):
     expira: Mapped[int] = mapped_column(BigInteger)
 
 
+class Consentimiento(Base):
+    """Historial de consentimientos, para demostrar cuándo se otorgó y cuándo se retiró (Ley 21.719)."""
+    __tablename__ = "consentimiento"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    canal: Mapped[str] = mapped_column(String(12))
+    otorgado: Mapped[bool] = mapped_column(Boolean)
+    ts: Mapped[int] = mapped_column(BigInteger)
+
+
+class SolicitudDerecho(Base):
+    """Solicitudes de los titulares sobre sus datos personales (Ley 21.719)."""
+    __tablename__ = "solicitud_derecho"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    tipo: Mapped[str] = mapped_column(String(16))          # acceso, rectificacion, supresion u oposicion
+    ts: Mapped[int] = mapped_column(BigInteger)
+    estado: Mapped[str] = mapped_column(String(12), default="recibida")
+
+
 class Alerta(Base):
     __tablename__ = "alerta"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

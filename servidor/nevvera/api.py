@@ -17,7 +17,7 @@ from sqlalchemy.pool import StaticPool
 from . import servicio
 from .canales import crear_canales
 from .config import Config
-from .modelos import Alerta, Base, Equipo, Evento, Local, Nodo, Usuario, SesionAcceso
+from .modelos import Alerta, Base, Equipo, Evento, Local, Nodo, Usuario, SesionAcceso, SolicitudDerecho
 from . import seguridad
 import pyotp
 from .seed import sembrar
@@ -67,6 +67,14 @@ class CodigoIn(BaseModel):
 
 class ConsentimientoIn(BaseModel):
     whatsapp: bool
+
+
+class DerechoIn(BaseModel):
+    tipo: str = Field(max_length=16)
+
+
+class TextoIn(BaseModel):
+    texto: str = Field(max_length=2_000_000)
 
 
 class TickIn(BaseModel):
@@ -120,8 +128,12 @@ def crear_app(cfg=None, reloj=time.time):
     def vigilar():
         while not parar.wait(cfg.watchdog_segundos):
             try:
+                ahora = int(app.state.reloj())
                 with escribir() as db:
-                    servicio.tick(db, cfg, canales, int(app.state.reloj()))
+                    servicio.tick(db, cfg, canales, ahora)
+                    if ahora - app.state.ultima_retencion > 86400:      # una vez al día
+                        servicio.retencion(db, cfg, ahora)
+                        app.state.ultima_retencion = ahora
             except Exception as e:      # el vigilante nunca debe morir
                 print("vigilante:", e)
 
@@ -141,6 +153,7 @@ def crear_app(cfg=None, reloj=time.time):
         return response
 
     app.state.cfg, app.state.reloj, app.state.engine, app.state.escribir = cfg, reloj, engine, escribir
+    app.state.ultima_retencion = 0
     if cfg.dev:
         with escribir() as db:
             sembrar(db, cfg, demo=True)
@@ -451,11 +464,29 @@ def crear_app(cfg=None, reloj=time.time):
     def consentimiento(datos: ConsentimientoIn, request: Request):
         with escribir() as db:
             u = usuario_de(db, request)
-            u.consent_wa = datos.whatsapp
-            servicio.registrar(db, "Consentimiento", "Consentimiento de WhatsApp " +
-                               ("otorgado" if datos.whatsapp else "retirado"), servicio.actor_usuario(u),
-                               int(app.state.reloj()))
+            servicio.cambiar_consentimiento(db, u, datos.whatsapp, int(app.state.reloj()))
         return {"whatsapp": datos.whatsapp}
+
+    @app.post("/api/derechos")
+    def pedir_derecho(datos: DerechoIn, request: Request):
+        with escribir() as db:
+            u = usuario_de(db, request)
+            try:
+                return servicio.solicitar_derecho(db, u, datos.tipo, int(app.state.reloj()))
+            except ValueError as e:
+                raise HTTPException(422, str(e))
+
+    @app.get("/api/derechos")
+    def mis_derechos(request: Request):
+        with Session(engine) as db:
+            u = usuario_de(db, request)
+            return [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
+                    db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == u.id).order_by(SolicitudDerecho.id.desc()))]
+
+    @app.post("/api/reporte/verificar")
+    def verificar_reporte(datos: TextoIn):
+        """Abierto a cualquiera: solo comprueba el hash de un archivo, no entrega ni guarda datos."""
+        return servicio.verificar_reporte(datos.texto)
 
     if cfg.dev:
         @app.post("/api/dev/tick")

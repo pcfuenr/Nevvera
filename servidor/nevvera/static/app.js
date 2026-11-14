@@ -374,6 +374,7 @@ async function vLocal() {
     '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
   h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
     blk('Mis datos', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
+  h += misDatosHtml();
   if (S.salud && S.salud.demo) {
     const ob = await api('/dev/outbox').catch(() => []);
     h += '<h2 class="titulo">Mensajes enviados (demostración)</h2><div class="card"><p class="mut" style="margin-top:0">En demostración los avisos no salen: se guardan aquí.</p>' +
@@ -385,6 +386,24 @@ async function guardarTol() {
   const t = +document.getElementById('tol').value;
   try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + ' min guardada'); render(); }
   catch (e) { toast(e.message); }
+}
+const DERECHOS = {acceso: 'Acceso', rectificacion: 'Rectificación', supresion: 'Supresión', oposicion: 'Oposición'};
+function misDatosHtml() {
+  const d = S.misDatos;
+  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora.</p>';
+  if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
+    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.') +
+    blk('Mis solicitudes', d.solicitudes.map(q => DERECHOS[q.tipo] + ' (' + q.estado + ')').join(', ') + '.');
+  return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
+    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">' + (t === 'acceso' ? 'Ver mis datos' : 'Pedir ' + DERECHOS[t].toLowerCase()) + '</button>').join('') + '</div></div>';
+}
+async function pedirDerecho(tipo) {
+  try {
+    const r = await api('/derechos', {method: 'POST', body: JSON.stringify({tipo})});
+    if (r.datos) S.misDatos = r.datos;
+    toast(r.datos ? 'Estos son sus datos' : 'Solicitud de ' + DERECHOS[tipo].toLowerCase() + ' registrada');
+    render();
+  } catch (e) { toast(e.message); }
 }
 async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
 

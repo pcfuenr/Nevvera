@@ -13,11 +13,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects import postgresql, sqlite
 
 from . import deteccion
-from .modelos import Alerta, Equipo, Evento, Lectura, MediaHoraria, Nodo, Notificacion, Usuario
+from .modelos import (Alerta, Consentimiento, Equipo, Evento, Lectura, MediaHoraria, Nodo, Notificacion, SesionAcceso,
+                      SolicitudDerecho, Usuario)
 
 CAUSAS = ["Puerta mal cerrada", "Corte de luz", "Falla del compresor", "Mercadería recién cargada",
           "Descongelamiento", "No sé"]
@@ -520,3 +521,52 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24):
     csv.writer(salida, lineterminator='\n').writerows(filas)
     cuerpo = salida.getvalue().removesuffix('\n')
     return cuerpo + "\nsha256," + sha(cuerpo) + "\n"
+
+
+# Datos personales (Ley 21.719) y retención
+
+TIPOS_DERECHO = ["acceso", "rectificacion", "supresion", "oposicion"]
+
+
+def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
+    """Cambia el consentimiento y deja el cambio en el historial y en la bitácora."""
+    usuario.consent_wa = otorgado
+    db.add(Consentimiento(usuario_id=usuario.id, canal=canal, otorgado=otorgado, ts=ahora))
+    registrar(db, "Consentimiento", "Consentimiento de WhatsApp " + ("otorgado" if otorgado else "retirado"),
+              actor_usuario(usuario), ahora)
+
+
+def solicitar_derecho(db, usuario, tipo, ahora):
+    """Registra la solicitud. Para acceso devuelve de inmediato los datos que Nevvera guarda de la persona."""
+    if tipo not in TIPOS_DERECHO:
+        raise ValueError("Tipo de solicitud no válido")
+    s = SolicitudDerecho(usuario_id=usuario.id, tipo=tipo, ts=ahora)
+    db.add(s)
+    db.flush()
+    registrar(db, "Solicitud de derecho", f"Solicitud {s.id} de {tipo} de datos personales registrada",
+              actor_usuario(usuario), ahora)
+    if tipo != "acceso":
+        return {"solicitud": s.id, "tipo": tipo, "estado": s.estado}
+    s.estado = "atendida"
+    return {"solicitud": s.id, "tipo": tipo, "estado": s.estado, "datos": {
+        "nombre": usuario.nombre, "rol": ROLES_TXT[usuario.rol], "correo": usuario.correo, "telefono": usuario.telefono,
+        "consentimientos": [{"canal": c.canal, "otorgado": c.otorgado, "ts": c.ts} for c in
+                            db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == usuario.id).order_by(Consentimiento.id))],
+        "solicitudes": [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
+                        db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == usuario.id).order_by(SolicitudDerecho.id))]}}
+
+
+def retencion(db, cfg, ahora):
+    """Borra las lecturas de más de 12 meses y las sesiones vencidas. La media horaria se conserva para los reportes."""
+    n = db.execute(delete(Lectura).where(Lectura.ts < ahora - cfg.retencion_dias * 86400)).rowcount
+    db.execute(delete(SesionAcceso).where(SesionAcceso.expira < ahora))
+    if n:
+        registrar(db, "Sistema", f"Retención: {n} lecturas de más de {cfg.retencion_dias} días resumidas en medias horarias",
+                  "Sistema", ahora)
+    return n
+
+
+def verificar_reporte(texto):
+    """Comprueba que un reporte CSV no fue alterado, ver nevvera/verificar_reporte.py."""
+    from .verificar_reporte import verificar
+    return verificar(texto)
