@@ -27,6 +27,16 @@ services:
       - seguridad:/data
     ports:
       - "8000:8000"
+  proxy:                        # HTTPS en https://localhost:8443 (certificado local de desarrollo, ver Caddyfile)
+    image: caddy:2-alpine
+    depends_on:
+      - app
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_datos:/data
+    ports:
+      - "8443:443"
 volumes:
   datos:
   seguridad:
+  caddy_datos:

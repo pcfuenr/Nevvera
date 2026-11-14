@@ -9,8 +9,8 @@ jobs:
       run:
         working-directory: servidor
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -35,8 +35,8 @@ jobs:
     env:
       NEVVERA_TEST_DB: postgresql+psycopg://postgres:nevvera@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -50,5 +50,5 @@ jobs:
       run:
         working-directory: firmware/test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: g++ -std=c++17 -Wall -Wextra -I../nevvera_nodo -o test_firmware test_firmware.cpp && ./test_firmware

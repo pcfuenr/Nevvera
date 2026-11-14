@@ -18,7 +18,10 @@ Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
 
 ```bash
 # Servidor + PostgreSQL
-cd servidor && docker compose up --build        # http://localhost:8000
+cd servidor && docker compose up --build        # http://localhost:8000 y HTTPS en https://localhost:8443
+
+# Verificar que un reporte CSV no fue alterado (sale con código 0 si es íntegro)
+cd servidor && python -m nevvera.verificar_reporte nevvera_reporte.csv
 
 # Pruebas del servidor (con cobertura)
 cd servidor && pip install -r requirements-dev.txt && pytest --cov=nevvera
