@@ -1,0 +1,139 @@
+{
+ "supuestos": {
+  "disponibilidad": {
+   "nodo": 0.998,
+   "nube": 0.9999,
+   "whatsapp": 0.999,
+   "correo": 0.999
+  },
+  "a_sms": 0.999,
+  "mttr_h": {
+   "nodo": 2.0,
+   "nube": 0.5,
+   "whatsapp": 1.0,
+   "correo": 1.0
+  },
+  "horas_mes": 720,
+  "meta": 0.995,
+  "independencia": true
+ },
+ "analitico": {
+  "a_canales": 0.999999,
+  "a_sist": 0.9978992020998,
+  "horas_caida_mes": 1.5125744881440095,
+  "cumple": true
+ },
+ "alternativas": {
+  "solo correo": {
+   "a_sist": 0.9969022998,
+   "horas_caida_mes": 2.2303441439999983
+  },
+  "WhatsApp y correo (diseño)": {
+   "a_sist": 0.9978992020998,
+   "horas_caida_mes": 1.5125744881440095
+  },
+  "WhatsApp, correo y SMS": {
+   "a_sist": 0.9979001990020998,
+   "horas_caida_mes": 1.5118567184881382
+  }
+ },
+ "sensibilidad": {
+  "a_nodo_minimo": 0.9951005050515002,
+  "importancia_birnbaum": {
+   "nodo": 0.9998990001,
+   "nube": 0.997999002,
+   "whatsapp": 0.0009979002000000009,
+   "correo": 0.0009979002000000009
+  },
+  "a_sist_segun_a_nodo": {
+   "0.990": 0.989900010099,
+   "0.993": 0.9928997070993,
+   "0.995": 0.9948995050995,
+   "0.996": 0.9958994040996,
+   "0.998": 0.9978992020998,
+   "0.999": 0.9988991010998999
+  }
+ },
+ "montecarlo": {
+  "mttr_h": {
+   "nodo": 2.0,
+   "nube": 0.5,
+   "whatsapp": 1.0,
+   "correo": 1.0
+  },
+  "meses": 20000,
+  "disponibilidad_media": 0.9978646720764911,
+  "horas_caida_media": 1.5374361049264085,
+  "meses_bajo_meta_pct": 15.165,
+  "percentil_5": 0.9908282853474433,
+  "peor_mes": 0.9689729237349078
+ },
+ "montecarlo_mttr_nodo": {
+  "1": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9978698888738361,
+   "horas_caida_media": 1.53368001083801,
+   "meses_bajo_meta_pct": 11.84,
+   "percentil_5": 0.9930885907517258,
+   "peor_mes": 0.9734565664106254
+  },
+  "2": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9979179810313769,
+   "horas_caida_media": 1.4990536574086644,
+   "meses_bajo_meta_pct": 14.72,
+   "percentil_5": 0.9908993696873054,
+   "peor_mes": 0.9668734536959461
+  },
+  "4": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9978857582509425,
+   "horas_caida_media": 1.5222540593213996,
+   "meses_bajo_meta_pct": 14.825,
+   "percentil_5": 0.9881089289332898,
+   "peor_mes": 0.941057035669
+  },
+  "8": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9978218049523065,
+   "horas_caida_media": 1.568300434339287,
+   "meses_bajo_meta_pct": 11.605,
+   "percentil_5": 0.9851621008533472,
+   "peor_mes": 0.9020491829698033
+  },
+  "24": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9978987656212909,
+   "horas_caida_media": 1.5128887526705714,
+   "meses_bajo_meta_pct": 5.26,
+   "percentil_5": 0.9939113524391879,
+   "peor_mes": 0.66559742850467
+  }
+ },
+ "montecarlo_a_nodo": {
+  "0.998": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9978646720764911,
+   "horas_caida_media": 1.5374361049264085,
+   "meses_bajo_meta_pct": 15.165,
+   "percentil_5": 0.9908282853474433,
+   "peor_mes": 0.9689729237349078
+  },
+  "0.999": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9989117761395755,
+   "horas_caida_media": 0.7835211795056463,
+   "meses_bajo_meta_pct": 6.78,
+   "percentil_5": 0.993987920112064,
+   "peor_mes": 0.9651355722462358
+  },
+  "0.9995": {
+   "meses": 20000,
+   "disponibilidad_media": 0.9993895448464629,
+   "horas_caida_media": 0.4395277105466988,
+   "meses_bajo_meta_pct": 3.335,
+   "percentil_5": 0.9961823332459757,
+   "peor_mes": 0.9739501663286286
+  }
+ }
+}

@@ -1,0 +1,50 @@
+Modelo de confiabilidad serie-paralelo de la cadena de aviso. Valores supuestos, no medidos en terreno.
+Supuestos: nodo 0,9980, nube 0,9999, WhatsApp 0,999, correo 0,999, fallas independientes, mes de 720h. Meta 99,5% mensual.
+
+1. Cálculo analítico
+A_canales = 1 - (1 - 0,999) * (1 - 0,999) = 0,999999
+A_sist = 0,998 * 0,9999 * 0,999999 = 0,99790 ~ 99,79%
+Caída esperada: 1,51h por mes. La meta permite 3,60h. Cumple.
+
+2. Alternativas de canales
+solo correo: 99,690%, 2,23h de caída por mes
+WhatsApp y correo (diseño): 99,790%, 1,51h de caída por mes
+WhatsApp, correo y SMS: 99,790%, 1,51h de caída por mes
+Agregar SMS casi no cambia el resultado porque los canales ya no son el eslabón débil.
+
+3. Sensibilidad
+Disponibilidad mínima del nodo para cumplir: 0,995 / (0,9999 * 0,999999) = 99,510%, o sea 3,53h de caída del nodo por mes como máximo.
+Importancia de cada componente (cuánto sube A_sist por cada punto que sube el componente):
+  nodo: 0,999899
+  nube: 0,997999
+  whatsapp: 0,000998
+  correo: 0,000998
+El nodo y la nube pesan unas 1.000 veces más que cada canal. Mejorar el nodo (energía, WiFi) rinde más que
+agregar canales.
+A_sist según la disponibilidad del nodo:
+  nodo 0,990: 98,990% NO cumple
+  nodo 0,993: 99,290% NO cumple
+  nodo 0,995: 99,490% NO cumple
+  nodo 0,996: 99,590% cumple
+  nodo 0,998: 99,790% cumple
+  nodo 0,999: 99,890% cumple
+
+4. Simulación Monte Carlo de 20000 meses (semilla 2026)
+MTTR supuestos: nodo 2,0h, nube 0,5h, WhatsApp y correo 1,0h.
+Disponibilidad media 99,786% (analítico 99,790%), 1,54h de caída media por mes.
+Meses bajo la meta: 15,2%. Percentil 5: 99,083%. Peor mes: 96,897%.
+Con la misma disponibilidad media y otro MTTR del nodo (cada fila usa otra semilla):
+  MTTR del nodo 1h: media 99,787%, meses bajo la meta 11,8%, peor mes 97,35%
+  MTTR del nodo 2h: media 99,792%, meses bajo la meta 14,7%, peor mes 96,69%
+  MTTR del nodo 4h: media 99,789%, meses bajo la meta 14,8%, peor mes 94,11%
+  MTTR del nodo 8h: media 99,782%, meses bajo la meta 11,6%, peor mes 90,20%
+  MTTR del nodo 24h: media 99,790%, meses bajo la meta 5,3%, peor mes 66,56%
+Con MTTR del nodo de 2h y otra disponibilidad del nodo:
+  nodo 0,9980: media 99,786%, meses bajo la meta 15,2%
+  nodo 0,9990: media 99,891%, meses bajo la meta 6,8%
+  nodo 0,9995: media 99,939%, meses bajo la meta 3,3%
+Conclusión: el promedio cumple la meta, pero entre 5% y 15% de los meses quedan bajo 99,5%.
+Una sola falla del nodo de más de 3,6h basta para eso. Con MTTR largo esos meses son menos pero mucho peores.
+Reparar rápido no basta: con MTTR de 1h igual hay meses bajo la meta, porque el nodo falla más de una vez.
+Para cumplir casi todos los meses hay que subir la disponibilidad del nodo (energía y WiFi del local).
+El buffer de 24h y la alarma local no cuentan aquí, porque este modelo mide solo el aviso remoto.

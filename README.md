@@ -13,6 +13,8 @@ Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
 | `simulador/` | Simulador de los nodos de un local (escenarios normal, deriva, excursión, silencio y corte). Datos simulados. |
 | `mediciones/carga/` | Prueba de carga a escala de 120 nodos y sus resultados (requisitos 1 y 2). |
 | `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
+| `mediciones/confiabilidad/` | Modelo de disponibilidad serie-paralelo de la cadena de aviso (requisito 4), con sensibilidad y simulación Monte Carlo. Valores supuestos. |
+| `docs/defectos.md` | Registro de defectos corregidos y pendientes abiertos. |
 
 ## Cómo correrlo
 
@@ -34,6 +36,9 @@ python simulador/simulador_nodos.py --escenario excursion --vivo
 
 # Prueba de carga (desde la raíz del repo)
 python mediciones/carga/prueba_carga.py --db sqlite
+
+# Modelo de disponibilidad (desde la raíz del repo, solo biblioteca estándar)
+python mediciones/confiabilidad/modelo_disponibilidad.py
 
 # Pruebas del firmware en el PC
 cd firmware/test && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
