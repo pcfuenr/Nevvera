@@ -1,7 +1,8 @@
 """Canales de aviso. En modo simulado escriben un archivo, en modo real usan SMTP y la API de WhatsApp.
 
-Los canales reales (CanalSMTP y CanalWhatsApp) están escritos pero NO se han probado contra servicios
-reales: requieren credenciales, y WhatsApp Business pide verificar la empresa y aprobar plantillas.
+Los canales reales (CanalSMTP y CanalWhatsApp) se probaron contra servidores locales que imitan al
+servicio (formato del mensaje, cabeceras y flujo completo). NO se han probado contra Gmail ni contra Meta: eso
+requiere credenciales, y WhatsApp Business pide verificar la empresa y aprobar una plantilla.
 """
 import json
 import os
@@ -34,6 +35,7 @@ class CanalSMTP:
         self.usuario = os.getenv("SMTP_USER")
         self.clave = os.getenv("SMTP_PASS")
         self.remitente = os.getenv("SMTP_FROM", self.usuario or "nevvera@localhost")
+        self.tls = os.getenv("SMTP_TLS", "1") == "1"       # 0 solo para probar con un servidor local sin TLS
 
     def enviar(self, destino, texto, ts):
         msg = EmailMessage()
@@ -42,25 +44,34 @@ class CanalSMTP:
         msg["To"] = destino
         msg.set_content(texto)
         with smtplib.SMTP(self.host, self.puerto, timeout=15) as s:
-            s.starttls()
+            if self.tls:
+                s.starttls()
             if self.usuario:
                 s.login(self.usuario, self.clave)
             s.send_message(msg)
 
 
 class CanalWhatsApp:
+    """WhatsApp Business Cloud API. Fuera de la ventana de 24h con el cliente, Meta solo deja enviar mensajes de plantilla
+    aprobada: con WA_PLANTILLA definida se envía esa plantilla y el texto de la alerta va como su variable {{1}}."""
     nombre = "whatsapp"
 
     def __init__(self):
         self.token = os.environ["WA_TOKEN"]
         self.telefono_id = os.environ["WA_PHONE_ID"]
+        self.base = os.getenv("WA_API_BASE", "https://graph.facebook.com/v20.0")
+        self.plantilla = os.getenv("WA_PLANTILLA")
+        self.idioma = os.getenv("WA_IDIOMA", "es")
 
     def enviar(self, destino, texto, ts):
-        cuerpo = json.dumps({"messaging_product": "whatsapp", "to": destino, "type": "text",
-                             "text": {"body": texto}}).encode()
-        req = urllib.request.Request(f"https://graph.facebook.com/v20.0/{self.telefono_id}/messages", data=cuerpo,
-                                     headers={"Authorization": "Bearer " + self.token,
-                                              "Content-Type": "application/json"})
+        mensaje = {"messaging_product": "whatsapp", "to": destino.lstrip("+")}
+        if self.plantilla:
+            mensaje.update(type="template", template={"name": self.plantilla, "language": {"code": self.idioma},
+                           "components": [{"type": "body", "parameters": [{"type": "text", "text": texto}]}]})
+        else:
+            mensaje.update(type="text", text={"body": texto})
+        req = urllib.request.Request(f"{self.base}/{self.telefono_id}/messages", data=json.dumps(mensaje).encode(),
+                                     headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=15).read()
 
 
