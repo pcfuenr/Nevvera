@@ -7,6 +7,7 @@ import hashlib
 import csv
 import io
 import json
+import secrets
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -17,8 +18,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects import postgresql, sqlite
 
 from . import deteccion
-from .modelos import (Alerta, Consentimiento, Equipo, Evento, Lectura, MediaHoraria, Nodo, Notificacion, SesionAcceso,
-                      SolicitudDerecho, Usuario)
+from .modelos import (Alerta, Consentimiento, Equipo, Evento, Local, Lectura, MediaHoraria, Membresia, Nodo,
+                      Notificacion, SesionAcceso, SolicitudDerecho, Usuario)
 
 CAUSAS = ["Puerta mal cerrada", "Corte de luz", "Falla del compresor", "Mercadería recién cargada",
           "Descongelamiento", "No sé"]
@@ -37,6 +38,51 @@ def fmt(x, d=1):
     return f"{x:.{d}f}".replace(".", ",")
 
 
+# Personas y acceso
+
+class Acceso:
+    """Un usuario actuando dentro de un local. El local, el rol y el turno salen de su Membresía en ese local; el
+    resto (nombre, contacto, credenciales) se lee y se escribe en el Usuario."""
+    __slots__ = ("usuario", "membresia")
+
+    def __init__(self, usuario, membresia):
+        object.__setattr__(self, "usuario", usuario)
+        object.__setattr__(self, "membresia", membresia)
+
+    local_id = property(lambda self: self.membresia.local_id)
+    rol = property(lambda self: self.membresia.rol)
+    turno = property(lambda self: self.membresia.turno)
+
+    def __getattr__(self, nombre):
+        return getattr(self.usuario, nombre)
+
+    def __setattr__(self, nombre, valor):
+        setattr(self.usuario, nombre, valor)
+
+
+def membresias_activas(db, usuario_id):
+    return db.scalars(select(Membresia).where(Membresia.usuario_id == usuario_id, Membresia.activa)
+                      .order_by(Membresia.id)).all()
+
+
+def membresia_en(db, usuario_id, local_id, solo_activa=True):
+    q = select(Membresia).where(Membresia.usuario_id == usuario_id, Membresia.local_id == local_id)
+    m = db.scalars(q).first()
+    return m if m and (m.activa or not solo_activa) else None
+
+
+def personas_del_local(db, local_id):
+    """Accesos de las personas con membresía activa en el local."""
+    filas = db.execute(select(Usuario, Membresia).join(Membresia, Membresia.usuario_id == Usuario.id)
+                       .where(Membresia.local_id == local_id, Membresia.activa).order_by(Membresia.id)).all()
+    return [Acceso(u, m) for u, m in filas]
+
+
+def rol_texto(db, usuario_id, local_id):
+    m = membresia_en(db, usuario_id, local_id, solo_activa=False)
+    return ROLES_TXT[m.rol] if m else "Sin acceso al local"
+
+
 # Bitácora encadenada
 
 def _hash_evento(prev, n, ts, tipo, texto, actor):
@@ -48,9 +94,9 @@ def actor_usuario(usuario):
 
 
 def registrar(db, tipo, texto, actor, ts, local_id=None):
-    if local_id is None and actor.startswith("usuario:"):
-        usuario = db.get(Usuario, int(actor.split(":")[1]))
-        local_id = usuario.local_id if usuario else None
+    if local_id is None and actor.startswith("usuario:"):       # sin local explícito: el de su primera membresía
+        activas = membresias_activas(db, int(actor.split(":")[1]))
+        local_id = activas[0].local_id if activas else None
     ult = db.scalars(select(Evento).order_by(Evento.n.desc()).limit(1)).first()
     prev = ult.hash if ult else GENESIS
     n = (ult.n if ult else 0) + 1
@@ -118,7 +164,7 @@ def turno_de(cfg, ts):
 
 
 def _destinatarios(db, cfg, equipo, ts, escalamiento):
-    usuarios = db.scalars(select(Usuario).where(Usuario.local_id == equipo.local_id)).all()
+    usuarios = personas_del_local(db, equipo.local_id)
     turno = turno_de(cfg, ts)
     if escalamiento:
         elegidos = [u for u in usuarios if (u.rol == "encargado" and u.turno != turno) or u.rol == "dueno"]
@@ -357,7 +403,7 @@ def tick(db, cfg, canales, ahora):
 def abrir_alerta(db, alerta, usuario, ahora):
     if alerta.t_apertura is None:
         alerta.t_apertura = ahora
-        registrar(db, "Panel", f"Alerta {alerta.id} abierta en el panel", actor_usuario(usuario), ahora)
+        registrar(db, "Panel", f"Alerta {alerta.id} abierta en el panel", actor_usuario(usuario), ahora, usuario.local_id)
 
 
 def recibir(db, alerta, usuario, ahora):
@@ -369,7 +415,7 @@ def recibir(db, alerta, usuario, ahora):
         return
     alerta.recibida_ts, alerta.recibida_uid = ahora, usuario.id
     registrar(db, "Recepción", f"Alerta {alerta.id} recibida. Se detuvo el escalamiento",
-              actor_usuario(usuario), ahora)
+              actor_usuario(usuario), ahora, usuario.local_id)
 
 
 def confirmar(db, alerta, usuario, causa, acciones, ahora, nota=None):
@@ -399,7 +445,7 @@ def confirmar(db, alerta, usuario, causa, acciones, ahora, nota=None):
     tiempo = f"en {alerta.t_conf_s}s" if alerta.t_conf_s is not None else "sin abrir el panel"
     registrar(db, "Acción", f"Alerta {alerta.id} confirmada {tiempo}. Causa: {causa.lower()}. "
                             f"Acciones: {', '.join(a.lower() for a in acciones)}" + (f". Nota: {nota}" if nota else ""),
-              actor_usuario(usuario), ahora)
+              actor_usuario(usuario), ahora, usuario.local_id)
 
 
 # Consultas para el panel
@@ -423,7 +469,7 @@ def alerta_detalle(db, cfg, a, ahora):
     avisos = {}
     for n, u in db.execute(select(Notificacion, Usuario).join(Usuario, Notificacion.usuario_id == Usuario.id)
                            .where(Notificacion.alerta_id == a.id).order_by(Notificacion.id)).all():
-        e = avisos.setdefault((n.tipo, u.id), {"tipo": n.tipo, "nombre": u.nombre, "rol": ROLES_TXT[u.rol],
+        e = avisos.setdefault((n.tipo, u.id), {"tipo": n.tipo, "nombre": u.nombre, "rol": rol_texto(db, u.id, eq.local_id),
                                                "ts": n.ts, "canales": [], "fallidos": []})
         (e["canales"] if n.estado == "ok" else e["fallidos"]).append(n.canal)
     d["avisos"] = list(avisos.values())
@@ -431,7 +477,7 @@ def alerta_detalle(db, cfg, a, ahora):
     pendiente = a.estado == "abierta" and a.recibida_ts is None and a.escalada_ts is None
     d["escala_a"] = [u.nombre for u in _destinatarios(db, cfg, eq, d["escala_ts"], True)] if pendiente else []
     u = db.get(Usuario, a.recibida_uid) if a.recibida_uid else None
-    d["recibida_por"] = f"{u.nombre} ({ROLES_TXT[u.rol]})" if u else None
+    d["recibida_por"] = f"{u.nombre} ({rol_texto(db, u.id, eq.local_id)})" if u else None
     return d
 
 
@@ -533,7 +579,7 @@ def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
     usuario.consent_wa = otorgado
     db.add(Consentimiento(usuario_id=usuario.id, canal=canal, otorgado=otorgado, ts=ahora))
     registrar(db, "Consentimiento", "Consentimiento de WhatsApp " + ("otorgado" if otorgado else "retirado"),
-              actor_usuario(usuario), ahora)
+              actor_usuario(usuario), ahora, usuario.local_id)
 
 
 def solicitar_derecho(db, usuario, tipo, ahora):
@@ -544,12 +590,15 @@ def solicitar_derecho(db, usuario, tipo, ahora):
     db.add(s)
     db.flush()
     registrar(db, "Solicitud de derecho", f"Solicitud {s.id} de {tipo} de datos personales registrada",
-              actor_usuario(usuario), ahora)
+              actor_usuario(usuario), ahora, usuario.local_id)
     if tipo != "acceso":
         return {"solicitud": s.id, "tipo": tipo, "estado": s.estado}
     s.estado = "atendida"
     return {"solicitud": s.id, "tipo": tipo, "estado": s.estado, "datos": {
         "nombre": usuario.nombre, "rol": ROLES_TXT[usuario.rol], "correo": usuario.correo, "telefono": usuario.telefono,
+        "membresias": [{"local": db.get(Local, m.local_id).nombre, "rol": ROLES_TXT[m.rol], "activa": m.activa,
+                        "desde": m.desde, "hasta": m.hasta} for m in
+                       db.scalars(select(Membresia).where(Membresia.usuario_id == usuario.id).order_by(Membresia.id))],
         "consentimientos": [{"canal": c.canal, "otorgado": c.otorgado, "ts": c.ts} for c in
                             db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == usuario.id).order_by(Consentimiento.id))],
         "solicitudes": [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
@@ -557,13 +606,33 @@ def solicitar_derecho(db, usuario, tipo, ahora):
 
 
 def retencion(db, cfg, ahora):
-    """Borra las lecturas de más de 12 meses y las sesiones vencidas. La media horaria se conserva para los reportes."""
+    """Borra las lecturas de más de 12 meses y las sesiones vencidas, y seudonimiza a quienes llevan más de
+    `baja_dias` sin acceso a ningún local. La media horaria se conserva para los reportes."""
     n = db.execute(delete(Lectura).where(Lectura.ts < ahora - cfg.retencion_dias * 86400)).rowcount
     db.execute(delete(SesionAcceso).where(SesionAcceso.expira < ahora))
     if n:
         registrar(db, "Sistema", f"Retención: {n} lecturas de más de {cfg.retencion_dias} días resumidas en medias horarias",
                   "Sistema", ahora)
+    for u in db.scalars(select(Usuario).where(Usuario.seudonimizado_ts.is_(None))).all():
+        ms = db.scalars(select(Membresia).where(Membresia.usuario_id == u.id).order_by(Membresia.id)).all()
+        if ms and not any(m.activa for m in ms) and max(m.hasta or 0 for m in ms) < ahora - cfg.baja_dias * 86400:
+            seudonimizar(db, cfg, u, ms[-1].local_id, ahora)
     return n
+
+
+def seudonimizar(db, cfg, usuario, local_id, ahora):
+    """Quita lo que identifica a la persona y conserva su historial. Alertas, notificaciones y bitácora la citan
+    por número (usuario:N), así que la cadena de hashes no cambia. El historial de consentimientos se conserva
+    porque demuestra cuándo se otorgó y retiró (E1 §5.3)."""
+    usuario.nombre = f"Persona retirada N.º {usuario.id}"
+    usuario.correo = usuario.telefono = None
+    usuario.consent_wa = False
+    usuario.key_hash = sha(secrets.token_urlsafe(32))         # nadie conoce esta clave: la cuenta queda inutilizable
+    usuario.totp_secret = usuario.totp_pending = usuario.totp_pending_ts = usuario.totp_ultimo = None
+    usuario.seudonimizado_ts = ahora
+    db.execute(delete(SesionAcceso).where(SesionAcceso.usuario_id == usuario.id))
+    registrar(db, "Datos personales", f"Persona N.º {usuario.id} seudonimizada a los {cfg.baja_dias} días de su baja",
+              "Sistema", ahora, local_id)
 
 
 def verificar_reporte(texto):

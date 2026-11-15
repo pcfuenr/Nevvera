@@ -1,4 +1,35 @@
-﻿// Administración del local y verificación en dos pasos.
+﻿// Administración del local, personas con acceso y verificación en dos pasos.
+function cambioLocalHtml(y) {
+  if (!y.locales || y.locales.length < 2) return '';
+  return '<section class="card"><label class="mut" for="elegir-local">Local que estás viendo</label><select class="campo" id="elegir-local" onchange="cambiarLocal(+this.value)">' +
+    y.locales.map(l => '<option value="' + l.id + '"' + (l.id === y.local_id ? ' selected' : '') + '>' + esc(l.nombre) + ' (' + esc(l.rol_texto) + ')</option>').join('') + '</select></section>';
+}
+async function cambiarLocal(id) { try { await api('/auth/local', {method:'POST', body:JSON.stringify({local_id:id})}); S.yo = await api('/yo'); await refrescar(); render(); toast('Local cambiado'); } catch(e){ toast(e.message); } }
+async function personasHtml() {
+  const lista = S.miembros = await api('/miembros').catch(() => []);
+  const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + (m.turno ? ' · turno ' + m.turno : '') + '</span></span>' +
+    (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</div>';
+  return '<details class="card"><summary>Personas con acceso al local</summary>' + lista.map(fila).join('') +
+    '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
+    '<h2 class="titulo">Dar acceso</h2><label class="mut" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
+    '<label class="mut" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
+    '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
+    '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
+    '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
+    (S.nuevaClave ? '<section class="card"><h2 class="titulo">Clave de ' + esc(S.nuevaClave.nombre) + '</h2><p class="mut">Entrégala en persona. Solo se muestra una vez.</p><input class="campo" readonly aria-label="Clave de acceso nueva" value="' + esc(S.nuevaClave.clave) + '"><button class="btn sm sec" onclick="S.nuevaClave=null;render()">Ya la entregué</button></section>' : '');
+}
+async function agregarMiembro() {
+  const rol = document.getElementById('mb-rol').value;
+  try { S.nuevaClave = await api('/miembros', {method:'POST', body:JSON.stringify({nombre:document.getElementById('mb-nombre').value, rol,
+      turno: rol === 'encargado' ? +document.getElementById('mb-turno').value : null, correo: document.getElementById('mb-correo').value || null})});
+    render(); toast('Acceso creado');
+  } catch(e){ toast(e.message); }
+}
+async function revocarMiembro(id) {
+  const m = (S.miembros || []).find(x => x.id === id);
+  if (!m || !confirm('¿Quitar el acceso de ' + m.nombre + ' a este local?')) return;
+  try { await api('/miembros/' + id + '/revocar', {method:'POST'}); render(); toast('Acceso quitado'); } catch(e){ toast(e.message); }
+}
 function seguridadHtml(y) {
   return '<section class="card"><h2 class="titulo">Seguridad de la cuenta</h2>' + (y.dos_pasos ? '<p class="mut">Verificación en dos pasos activada.</p>' :
     '<p class="mut">Protege tu acceso con una aplicación de autenticación.</p><button class="btn sm sec" onclick="prepararDosPasos()">Configurar verificación</button>' +

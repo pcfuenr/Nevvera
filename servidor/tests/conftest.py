@@ -23,14 +23,16 @@ def ruido(sd, semilla):
 
 
 class Entorno:
-    def __init__(self, tmp_path, outbox=None, **cfg_extra):
+    def __init__(self, tmp_path, outbox=None, url=None, **cfg_extra):
         self.t = T0
-        url = os.getenv("NEVVERA_TEST_DB", f"sqlite:///{tmp_path}/t.db")     # con NEVVERA_TEST_DB las pruebas corren en PostgreSQL
+        url = url or os.getenv("NEVVERA_TEST_DB", f"sqlite:///{tmp_path}/t.db")     # con NEVVERA_TEST_DB las pruebas corren en PostgreSQL
         if url.startswith("postgresql"):
-            from sqlalchemy import create_engine
+            from sqlalchemy import create_engine, text
             from nevvera.modelos import Base
             e = create_engine(url)
             Base.metadata.drop_all(e)
+            with e.begin() as c:                # sin esto Alembic cree que la base ya está migrada
+                c.execute(text("DROP TABLE IF EXISTS alembic_version"))
             e.dispose()
         self.cfg = Config(database_url=url, dev=True, watchdog_segundos=0,
                           outbox=outbox or str(tmp_path / "outbox.jsonl"), **cfg_extra)

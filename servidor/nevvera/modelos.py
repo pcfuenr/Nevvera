@@ -1,10 +1,17 @@
 """Tablas del MVP. Todas las horas son segundos Unix en UTC.
 
-Sale del modelo de datos de la lámina 6 de E2. Se dejaron solo las entidades que el MVP usa:
-Local, Equipo, Nodo, Lectura, Usuario, Alerta, Notificación y Evento de auditoría. Línea base y
-Regla viven como columnas del Equipo. Disponibilidad, Reporte y Solicitud de derecho quedan para después.
+Sale del modelo de datos de la lámina 6 de E2: Local, Equipo, Nodo, Lectura, Usuario, Membresía, Alerta,
+Notificación, Evento de auditoría, Consentimiento y Solicitud de derecho. Línea base y Regla viven como columnas
+del Equipo. Disponibilidad y Reporte quedan para después.
+
+Usuario guarda a la persona (nombre, contacto, credenciales). Membresía guarda en qué local trabaja, con qué rol y
+en qué turno: Usuario 1:N Membresía N:1 Local. Así una persona puede estar en más de un local y perder el acceso a
+uno sin borrar su historial en la bitácora.
+
+El esquema de la base lo crean y cambian las migraciones de nevvera/migraciones (Alembic). Si se cambia una tabla
+aquí hay que agregar una migración, ver docs/migraciones.md.
 """
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -59,13 +66,10 @@ class MediaHoraria(Base):
 class Usuario(Base):
     __tablename__ = "usuario"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"))
-    rol: Mapped[str] = mapped_column(String(12))            # dueno, encargado o lectura
     nombre: Mapped[str] = mapped_column(String(60))
     correo: Mapped[str] = mapped_column(String(120), nullable=True)
     telefono: Mapped[str] = mapped_column(String(20), nullable=True)
     consent_wa: Mapped[bool] = mapped_column(Boolean, default=False)
-    turno: Mapped[int] = mapped_column(Integer, nullable=True)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     totp_secret: Mapped[str] = mapped_column(Text, nullable=True)
     totp_pending: Mapped[str] = mapped_column(Text, nullable=True)
@@ -73,6 +77,21 @@ class Usuario(Base):
     totp_ultimo: Mapped[int] = mapped_column(BigInteger, nullable=True)
     auth_fallos: Mapped[int] = mapped_column(Integer, nullable=True)
     auth_bloqueo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    seudonimizado_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)   # baja cumplida: ya no identifica a nadie
+
+
+class Membresia(Base):
+    """Rol de un usuario en un local. Revocar el acceso la marca inactiva, no la borra (la bitácora la sigue citando)."""
+    __tablename__ = "membresia"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"), index=True)
+    rol: Mapped[str] = mapped_column(String(12))            # dueno, encargado o lectura
+    turno: Mapped[int] = mapped_column(Integer, nullable=True)
+    activa: Mapped[bool] = mapped_column(Boolean, default=True)
+    desde: Mapped[int] = mapped_column(BigInteger)
+    hasta: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    __table_args__ = (UniqueConstraint("usuario_id", "local_id", name="uq_membresia_usuario_local"),)
 
 
 class SesionAcceso(Base):
@@ -80,6 +99,7 @@ class SesionAcceso(Base):
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
     expira: Mapped[int] = mapped_column(BigInteger)
+    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"), nullable=True)   # local elegido al iniciar sesión
 
 
 class Consentimiento(Base):

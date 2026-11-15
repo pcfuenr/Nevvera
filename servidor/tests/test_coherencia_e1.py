@@ -1,6 +1,6 @@
 import pyotp
 from sqlalchemy import select
-from nevvera.modelos import Alerta, Evento, Usuario, Nodo, Equipo
+from nevvera.modelos import Alerta, Evento, Membresia, Usuario, Nodo, Equipo
 from nevvera import servicio
 from tests.test_alertas import crear_excursion, tick
 
@@ -90,7 +90,7 @@ def test_dos_pasos_sesion_cierre_replay_y_secreto_cifrado(env,tmp_path):
     assert env.c.get('/api/yo',headers=h).json()['dos_pasos']
     assert env.c.get('/api/yo',headers=env.usuario('dueno')).status_code==401
     with env.db() as db:
-        u=db.scalars(select(Usuario).where(Usuario.rol=='dueno')).one()
+        u=db.scalars(select(Usuario).join(Membresia,Membresia.usuario_id==Usuario.id).where(Membresia.rol=='dueno')).one()
         assert secret not in u.totp_secret
     login={'clave':'dueno-demo','codigo':pyotp.TOTP(secret).at(env.t)}
     assert env.c.post('/api/auth/sesion',json=login).status_code==401  # no reutilizar activación

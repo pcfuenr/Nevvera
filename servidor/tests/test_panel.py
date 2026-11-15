@@ -5,7 +5,8 @@ from sqlalchemy import create_engine, select, text
 from nevvera import deteccion
 from nevvera.api import crear_app
 from nevvera.config import Config
-from nevvera.modelos import Base, Evento
+from nevvera.bd import migrar
+from nevvera.modelos import Evento
 from tests.conftest import T0
 from tests.test_alertas import crear_excursion, tick
 
@@ -114,8 +115,9 @@ def test_ventana_de_deriva_parte_donde_la_suma_dejo_de_valer_cero():
 def test_migrar_agrega_columnas_nuevas_a_una_base_vieja(tmp_path):
     url = f"sqlite:///{tmp_path}/vieja.db"
     e = create_engine(url)
-    Base.metadata.create_all(e)
-    with e.begin() as c:                      # la tabla alerta tal como era antes de estas columnas
+    migrar(e, "0001")                         # una base de antes de Alembic: esquema 0001 sin alembic_version
+    with e.begin() as c:                      # y la tabla alerta tal como era antes de estas columnas
+        c.execute(text("DROP TABLE alembic_version"))
         c.execute(text("DROP TABLE alerta"))
         c.execute(text("CREATE TABLE alerta (id INTEGER PRIMARY KEY, equipo_id INTEGER, tipo VARCHAR(12), "
                        "estado VARCHAR(12), creada BIGINT, mensaje TEXT, escalada_ts BIGINT, t_apertura BIGINT, "

@@ -1,0 +1,23 @@
+"""Marca de seudonimización: hora en que se quitaron los datos que identifican a una persona dada de baja.
+
+Revision ID: 0003
+Revises: 0002
+Create Date: 2026-11-14
+"""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0003"
+down_revision = "0002"
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    with op.batch_alter_table("usuario") as t:
+        t.add_column(sa.Column("seudonimizado_ts", sa.BigInteger, nullable=True))
+
+
+def downgrade():
+    with op.batch_alter_table("usuario") as t:
+        t.drop_column("seudonimizado_ts")

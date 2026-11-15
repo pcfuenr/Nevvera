@@ -10,14 +10,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, event, inspect, select, text, or_, func
+from sqlalchemy import create_engine, event, select, or_, func
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from . import servicio
 from .canales import crear_canales
 from .config import Config
-from .modelos import Alerta, Base, Equipo, Evento, Local, Nodo, Usuario, SesionAcceso, SolicitudDerecho
+from .bd import migrar
+from .modelos import Alerta, Equipo, Evento, Local, Membresia, Nodo, Usuario, SesionAcceso, SolicitudDerecho
 from . import seguridad
 import pyotp
 from .seed import sembrar
@@ -59,6 +60,18 @@ class LocalIn(BaseModel):
 class LoginIn(BaseModel):
     clave: str = Field(max_length=256)
     codigo: str = Field(default='', max_length=12)
+    local_id: int | None = None        # solo para quien trabaja en más de un local
+
+
+class ElegirLocalIn(BaseModel):
+    local_id: int
+
+
+class MiembroIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=60)
+    rol: Literal['encargado', 'lectura']           # un dueño nuevo se agrega con python -m nevvera.seed, no desde el panel
+    turno: Literal[1, 2] | None = None
+    correo: str | None = Field(None, max_length=120)
 
 
 class CodigoIn(BaseModel):
@@ -81,20 +94,6 @@ class TickIn(BaseModel):
     ahora: int | None = None
 
 
-def migrar(engine):
-    """Agrega a las tablas existentes las columnas nuevas que admiten nulos. create_all solo crea tablas que
-    faltan, así una base creada con una versión anterior sigue funcionando sin borrar sus datos."""
-    insp = inspect(engine)
-    with engine.begin() as c:
-        for tabla in Base.metadata.sorted_tables:
-            if not insp.has_table(tabla.name):
-                continue
-            existentes = {col["name"] for col in insp.get_columns(tabla.name)}
-            for col in tabla.columns:
-                if col.name not in existentes and col.nullable:
-                    c.execute(text(f"ALTER TABLE {tabla.name} ADD COLUMN {col.name} {col.type.compile(engine.dialect)}"))
-
-
 def crear_app(cfg=None, reloj=time.time):
     cfg = cfg or Config.desde_entorno()
     if cfg.database_url.endswith(":memory:"):
@@ -108,8 +107,7 @@ def crear_app(cfg=None, reloj=time.time):
             conn.execute("PRAGMA synchronous=NORMAL")
     else:
         engine = create_engine(cfg.database_url, pool_size=10, pool_pre_ping=True)
-    Base.metadata.create_all(engine)
-    migrar(engine)
+    migrar(engine)          # migraciones de Alembic pendientes, ver docs/migraciones.md
 
     escritura = threading.RLock()       # un solo escritor a la vez, el MVP corre con 1 proceso
     canales = crear_canales(cfg)
@@ -164,13 +162,20 @@ def crear_app(cfg=None, reloj=time.time):
             raise HTTPException(401, "Falta la clave de acceso")
         digest = servicio.sha(clave)
         sesion = db.get(SesionAcceso, digest)
-        u = db.get(Usuario, sesion.usuario_id) if sesion and sesion.expira > int(app.state.reloj()) else None
+        if sesion and sesion.expira <= int(app.state.reloj()):
+            sesion = None
+        u = db.get(Usuario, sesion.usuario_id) if sesion else None
         if not u:
             u = db.scalars(select(Usuario).where(Usuario.key_hash == digest)).first()
             if u and u.totp_secret:
                 raise HTTPException(401, "Ingrese su clave y el código de verificación")
         if not u:
             raise HTTPException(401, "Clave de acceso inválida")
+        m = (servicio.membresia_en(db, u.id, sesion.local_id) if sesion and sesion.local_id
+             else next(iter(servicio.membresias_activas(db, u.id)), None))
+        if not m:                                   # acceso revocado en este local, aunque la sesión siga vigente
+            raise HTTPException(401, "Su acceso a este local fue revocado")
+        u = servicio.Acceso(u, m)
         if u.rol == 'dueno' and not cfg.dev and not u.totp_secret and request.url.path not in (
                 '/api/yo', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
             raise HTTPException(403, 'Active la verificación en dos pasos desde Mi local')
@@ -183,13 +188,13 @@ def crear_app(cfg=None, reloj=time.time):
         # Transacción propia: el rechazo de la operación no revierte la auditoría.
         with escribir() as audit:
             servicio.registrar(audit, "Acceso denegado", request.method + ' ' + request.url.path,
-                               servicio.actor_usuario(u), int(app.state.reloj()))
+                               servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
 
-    def nueva_sesion(db, u, ahora):
+    def nueva_sesion(db, u, ahora, local_id):
         for s in db.scalars(select(SesionAcceso).where(SesionAcceso.expira <= ahora)).all():
             db.delete(s)
         token = secrets.token_urlsafe(32)
-        db.add(SesionAcceso(token_hash=servicio.sha(token), usuario_id=u.id, expira=ahora + 8 * 3600))
+        db.add(SesionAcceso(token_hash=servicio.sha(token), usuario_id=u.id, expira=ahora + 8 * 3600, local_id=local_id))
         return token
 
     def fallo_codigo(db, u, ahora):
@@ -213,10 +218,28 @@ def crear_app(cfg=None, reloj=time.time):
                 if contador is None:
                     return fallo_codigo(db, u, ahora)
                 u.totp_ultimo = contador
+            activas = servicio.membresias_activas(db, u.id)
+            m = next((x for x in activas if x.local_id == datos.local_id), None) if datos.local_id else next(iter(activas), None)
+            if not m:
+                raise HTTPException(403, 'No tiene acceso a ese local' if datos.local_id else 'Su acceso fue revocado')
             u.auth_fallos, u.auth_bloqueo = 0, None
-            token = nueva_sesion(db, u, ahora)
-            servicio.registrar(db, 'Sesión', 'Inicio de sesión', servicio.actor_usuario(u), ahora)
+            token = nueva_sesion(db, u, ahora, m.local_id)
+            servicio.registrar(db, 'Sesión', 'Inicio de sesión', servicio.actor_usuario(u), ahora, m.local_id)
             return {'token': token}
+
+    @app.post('/api/auth/local')
+    def elegir_local(datos: ElegirLocalIn, request: Request):
+        """Cambia el local de la sesión actual, para quien tiene membresía en más de uno."""
+        with escribir() as db:
+            u = usuario_de(db, request)
+            sesion = db.get(SesionAcceso, servicio.sha(request.headers.get('x-api-key', '')))
+            if not sesion:
+                raise HTTPException(409, 'Inicie sesión para cambiar de local')
+            if not servicio.membresia_en(db, u.id, datos.local_id):
+                raise HTTPException(403, 'No tiene acceso a ese local')
+            sesion.local_id = datos.local_id
+            servicio.registrar(db, 'Sesión', 'Cambio de local', servicio.actor_usuario(u), int(app.state.reloj()), datos.local_id)
+        return {'local_id': datos.local_id}
 
     @app.post('/api/auth/salir')
     def cerrar_sesion(request: Request):
@@ -254,8 +277,8 @@ def crear_app(cfg=None, reloj=time.time):
             u.auth_fallos, u.auth_bloqueo = 0, None
             for s in db.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == u.id)).all():
                 db.delete(s)
-            token = nueva_sesion(db, u, ahora)
-            servicio.registrar(db, 'Seguridad', 'Verificación en dos pasos activada', servicio.actor_usuario(u), ahora)
+            token = nueva_sesion(db, u, ahora, u.local_id)
+            servicio.registrar(db, 'Seguridad', 'Verificación en dos pasos activada', servicio.actor_usuario(u), ahora, u.local_id)
             return {'token': token}
 
     def nodo_de(db, request):
@@ -301,7 +324,9 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
-                    "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre}
+                    "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
+                    "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
+                                 "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
 
     @app.get("/api/estado")
     def estado(request: Request):
@@ -340,7 +365,7 @@ def crear_app(cfg=None, reloj=time.time):
             validar_limite(e.tipo, regla)
             e.tolerancia_min, e.limite_c = regla.tolerancia_min, regla.limite_c
             servicio.registrar(db, "Configuración", f"Regla de {e.nombre}: límite {servicio.fmt(e.limite_c, 0)}°C "
-                               f"y tolerancia de {e.tolerancia_min}min", servicio.actor_usuario(u), int(app.state.reloj()))
+                               f"y tolerancia de {e.tolerancia_min}min", servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
         return {"ok": True}
 
     def validar_limite(tipo, regla):
@@ -356,7 +381,7 @@ def crear_app(cfg=None, reloj=time.time):
             if not nombre:
                 raise HTTPException(422, 'Indique el nombre del local')
             db.get(Local, u.local_id).nombre = nombre
-            servicio.registrar(db, 'Configuración', 'Nombre del local actualizado', servicio.actor_usuario(u), int(app.state.reloj()))
+            servicio.registrar(db, 'Configuración', 'Nombre del local actualizado', servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
         return {'ok': True}
 
     @app.post('/api/equipos', status_code=201)
@@ -373,7 +398,7 @@ def crear_app(cfg=None, reloj=time.time):
             db.flush()
             token = secrets.token_urlsafe(32)
             db.add(Nodo(equipo_id=eq.id, token_hash=servicio.sha(token)))
-            servicio.registrar(db, 'Configuración', f'Equipo {eq.id} registrado: {eq.nombre}', servicio.actor_usuario(u), int(app.state.reloj()))
+            servicio.registrar(db, 'Configuración', f'Equipo {eq.id} registrado: {eq.nombre}', servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
             return {'id': eq.id, 'token_nodo': token}
 
     @app.get("/api/alertas")
@@ -443,7 +468,8 @@ def crear_app(cfg=None, reloj=time.time):
             filas = db.scalars(select(Evento).where(filtro).order_by(Evento.n.desc()).limit(max(1, min(limite, 500)))).all()
             def nombre_actor(actor):
                 persona = db.get(Usuario, int(actor.split(':')[1])) if actor.startswith('usuario:') else None
-                return f'{persona.nombre} ({servicio.ROLES_TXT[persona.rol]})' if persona and persona.local_id == u.local_id else actor
+                m = servicio.membresia_en(db, persona.id, u.local_id, solo_activa=False) if persona else None
+                return f'{persona.nombre} ({servicio.ROLES_TXT[m.rol]})' if m else actor
             return [{"n": e.n, "ts": e.ts, "tipo": e.tipo, "texto": e.texto, "actor": nombre_actor(e.actor),
                      "hash": e.hash, "prev_hash": e.prev_hash} for e in filas]
 
@@ -482,6 +508,67 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             return [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
                     db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == u.id).order_by(SolicitudDerecho.id.desc()))]
+
+    def miembro_dict(m, persona):
+        return {"id": m.id, "nombre": persona.nombre, "rol": m.rol, "rol_texto": servicio.ROLES_TXT[m.rol],
+                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta}
+
+    @app.get("/api/miembros")
+    def miembros(request: Request):
+        """Personas con acceso al local, también las revocadas (quedan en la bitácora)."""
+        with Session(engine) as db:
+            u = usuario_de(db, request, ["dueno"])
+            filas = db.execute(select(Membresia, Usuario).join(Usuario, Membresia.usuario_id == Usuario.id)
+                               .where(Membresia.local_id == u.local_id).order_by(Membresia.id)).all()
+            return [miembro_dict(m, p) for m, p in filas]
+
+    @app.post("/api/miembros", status_code=201)
+    def agregar_miembro(datos: MiembroIn, request: Request):
+        """El dueño da acceso a un encargado o a un usuario de lectura. La clave se entrega una sola vez."""
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            nombre = datos.nombre.strip()
+            if not nombre:
+                raise HTTPException(422, "Indique el nombre")
+            if datos.rol == "encargado" and datos.turno is None:
+                raise HTTPException(422, "Indique el turno del encargado")
+            clave = secrets.token_urlsafe(24)
+            persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None, consent_wa=False,
+                              key_hash=servicio.sha(clave))
+            db.add(persona)
+            db.flush()
+            m = Membresia(usuario_id=persona.id, local_id=u.local_id, rol=datos.rol,
+                          turno=datos.turno if datos.rol == "encargado" else None, activa=True, desde=ahora)
+            db.add(m)
+            db.flush()
+            # La bitácora no se puede editar: cita a la persona por número y no por nombre, así su nombre se puede
+            # seudonimizar después de la baja sin romper la cadena (Ley 21.719, ver docs/cumplimiento_ley_21719.md)
+            servicio.registrar(db, "Acceso", f"Acceso otorgado a la persona N.º {persona.id} ({servicio.ROLES_TXT[m.rol]})",
+                               servicio.actor_usuario(u), ahora, u.local_id)
+            return {**miembro_dict(m, persona), "clave": clave}
+
+    @app.post("/api/miembros/{membresia_id}/revocar")
+    def revocar_miembro(membresia_id: int, request: Request):
+        """Quita el acceso al local sin borrar a la persona ni su historial. Cierra sus sesiones en el local."""
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            m = db.get(Membresia, membresia_id)
+            if not m or m.local_id != u.local_id:
+                raise HTTPException(404, "Persona no encontrada")
+            if not m.activa:
+                raise HTTPException(409, "El acceso ya estaba revocado")
+            if m.usuario_id == u.id:
+                raise HTTPException(409, "No puede revocar su propio acceso")
+            m.activa, m.hasta = False, ahora
+            for s in db.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == m.usuario_id,
+                                                           SesionAcceso.local_id == m.local_id)).all():
+                db.delete(s)
+            persona = db.get(Usuario, m.usuario_id)
+            servicio.registrar(db, "Acceso", f"Acceso revocado a la persona N.º {persona.id} ({servicio.ROLES_TXT[m.rol]})",
+                               servicio.actor_usuario(u), ahora, u.local_id)
+            return miembro_dict(m, persona)
 
     @app.post("/api/reporte/verificar")
     def verificar_reporte(datos: TextoIn):

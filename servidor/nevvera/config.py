@@ -23,6 +23,7 @@ class Config:
     k: float = 0.5
     h: float = 4.77
     retencion_dias: int = 365          # las lecturas se borran a los 12 meses, queda la media horaria
+    baja_dias: int = 30                # una persona sin acceso a ningún local se seudonimiza a los 30 días (E1 §5.3)
     desfase_max_s: int = 300           # adelanto máximo del reloj del nodo. Más adelanto se rechaza (422)
     ventana_vivo_min: int = 10         # datos más viejos que esto se consideran historial, no alertan
     zona: str = "America/Santiago"
@@ -43,5 +44,6 @@ class Config:
         c.recuperacion_min = max(1, int(os.getenv("NEVVERA_RECUPERACION_MIN", c.recuperacion_min)))
         c.persistencia_min = max(1, int(os.getenv("NEVVERA_PERSISTENCIA_MIN", c.persistencia_min)))
         c.retencion_dias = max(1, int(os.getenv("NEVVERA_RETENCION_DIAS", c.retencion_dias)))
+        c.baja_dias = max(1, int(os.getenv("NEVVERA_BAJA_DIAS", c.baja_dias)))
         c.desfase_max_s = max(0, int(os.getenv("NEVVERA_DESFASE_S", c.desfase_max_s)))
         return c

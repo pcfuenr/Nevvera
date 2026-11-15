@@ -366,7 +366,8 @@ async function vLocal() {
   let h = hdr() + pagina('Mi local', 'Cuenta, reglas de monitoreo y preferencias de avisos.') + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
     '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
-  if (dueno) h += seguridadHtml(y) + administracionHtml(e);
+  h += cambioLocalHtml(y);
+  if (dueno) h += seguridadHtml(y) + administracionHtml(e) + await personasHtml();
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button></details>').join('')
       : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';

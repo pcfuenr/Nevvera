@@ -4,7 +4,7 @@ import time
 
 from sqlalchemy import select
 
-from nevvera.modelos import Equipo, Evento, Local, Usuario
+from nevvera.modelos import Equipo, Evento, Local, Membresia, Usuario
 from nevvera.servicio import sha
 from tests.conftest import T0
 from tests.test_alertas import crear_excursion
@@ -101,7 +101,10 @@ def test_ningun_rol_ve_otro_local(env):
         db.add(loc)
         db.flush()
         db.add(Equipo(local_id=loc.id, nombre="Equipo ajeno", tipo="camara", limite_c=5))
-        db.add(Usuario(local_id=loc.id, rol="dueno", nombre="Otro dueño", correo="x@ejemplo.cl", key_hash=sha("otro")))
+        otro = Usuario(nombre="Otro dueño", correo="x@ejemplo.cl", key_hash=sha("otro"))
+        db.add(otro)
+        db.flush()
+        db.add(Membresia(usuario_id=otro.id, local_id=loc.id, rol="dueno", activa=True, desde=T0))
         db.commit()
     h = {"x-api-key": "otro"}
     assert [e["nombre"] for e in env.c.get("/api/estado", headers=h).json()["equipos"]] == ["Equipo ajeno"]
