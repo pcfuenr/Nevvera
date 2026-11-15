@@ -14,13 +14,21 @@ Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
 | `mediciones/carga/` | Prueba de carga a escala de 120 nodos y sus resultados (requisitos 1 y 2). |
 | `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
 | `mediciones/confiabilidad/` | Modelo de disponibilidad serie-paralelo de la cadena de aviso (requisito 4), con sensibilidad y simulación Monte Carlo. Valores supuestos. |
+| `mediciones/respaldo/` | Tiempo de respaldo y restauración cifrados con 30 días de 120 nodos. Datos sintéticos. |
 | `docs/defectos.md` | Registro de defectos corregidos y pendientes abiertos. |
+| `docs/migraciones.md` | Migraciones de la base con Alembic y cómo agregar una. |
+| `docs/respaldos.md` | Respaldos cifrados: puesta en marcha, restauración y simulacro. |
+| `docs/despliegue_vps.md` | Despliegue en un VPS con HTTPS real (`docker-compose.produccion.yml`) y medición de carga remota. |
+| `docs/cumplimiento_ley_21719.md` | Inventario de datos personales, matriz de roles, derechos de los titulares y brechas. |
 
 ## Cómo correrlo
 
 ```bash
 # Servidor + PostgreSQL
 cd servidor && docker compose up --build        # http://localhost:8000 y HTTPS en https://localhost:8443
+
+# Respaldo cifrado diario (requiere la clave, ver docs/respaldos.md)
+cd servidor && python -m nevvera.respaldo clave secretos/respaldo.key && docker compose --profile respaldo up -d --build
 
 # Verificar que un reporte CSV no fue alterado (sale con código 0 si es íntegro)
 cd servidor && python -m nevvera.verificar_reporte nevvera_reporte.csv
@@ -34,8 +42,11 @@ NEVVERA_TEST_DB=postgresql+psycopg://usuario:clave@localhost:5432/base pytest --
 # Simulador (desde la raíz del repo, con el servidor arriba)
 python simulador/simulador_nodos.py --escenario excursion --vivo
 
-# Prueba de carga (desde la raíz del repo)
+# Prueba de carga (desde la raíz del repo). Contra un servidor desplegado: --servidor https://dominio
 python mediciones/carga/prueba_carga.py --db sqlite
+
+# Medición de respaldo y restauración (borra la base indicada, usar una de prueba)
+python mediciones/respaldo/medir_respaldo.py --url postgresql+psycopg://usuario@localhost:5432/prueba --dias 30
 
 # Modelo de disponibilidad (desde la raíz del repo, solo biblioteca estándar)
 python mediciones/confiabilidad/modelo_disponibilidad.py

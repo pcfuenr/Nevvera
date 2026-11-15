@@ -1,0 +1,27 @@
+# Proxy HTTPS de producción (docker-compose.produccion.yml). Caddy obtiene y renueva solo un certificado de
+# Let's Encrypt para NEVVERA_DOMINIO. Requiere que el dominio apunte a la IP del VPS y los puertos 80 y 443 abiertos.
+# TLS 1.2 o más es el mínimo por defecto de Caddy (RNF-S-3).
+{
+	email {$NEVVERA_CORREO_ACME}
+}
+
+{$NEVVERA_DOMINIO} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+	reverse_proxy app:8000 {
+		flush_interval -1
+	}
+	# Registro de accesos con IP: se rota y se borra a los 30 días (brecha B9 de docs/cumplimiento_ley_21719.md)
+	log {
+		output file /data/acceso.log {
+			roll_size 10MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+	}
+}

@@ -1,0 +1,28 @@
+# Ajustes para producción en el VPS, encima de docker-compose.yml. Ver docs/despliegue_vps.md.
+#   docker compose -f docker-compose.yml -f docker-compose.produccion.yml --profile respaldo up -d --build
+# Las variables salen de servidor/.env (copiar .env.ejemplo). Sin ellas Compose se niega a arrancar.
+services:
+  db:
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${NEVVERA_DB_CLAVE:?Defina NEVVERA_DB_CLAVE en servidor/.env}
+  app:
+    environment:
+      DATABASE_URL: postgresql+psycopg://nevvera:${NEVVERA_DB_CLAVE:?Defina NEVVERA_DB_CLAVE}@db:5432/nevvera
+      NEVVERA_DEV: "0"            # sin claves demo ni rutas /api/dev
+    ports: !reset []              # la aplicación solo se alcanza a través de Caddy
+  proxy:
+    restart: unless-stopped
+    environment:
+      NEVVERA_DOMINIO: ${NEVVERA_DOMINIO:?Defina NEVVERA_DOMINIO en servidor/.env}
+      NEVVERA_CORREO_ACME: ${NEVVERA_CORREO_ACME:?Defina NEVVERA_CORREO_ACME en servidor/.env}
+    volumes: !override
+      - ./Caddyfile.produccion:/etc/caddy/Caddyfile:ro
+      - caddy_datos:/data
+    ports: !override
+      - "80:80"                   # Let's Encrypt valida por el puerto 80 y Caddy redirige a HTTPS
+      - "443:443"
+      - "443:443/udp"             # HTTP/3
+  respaldo:
+    environment:
+      DATABASE_URL: postgresql://nevvera:${NEVVERA_DB_CLAVE:?Defina NEVVERA_DB_CLAVE}@db:5432/nevvera
