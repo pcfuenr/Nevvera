@@ -78,7 +78,10 @@ def test_alta_y_limites_requieren_dueno_y_advertencia(env):
 def preparar(env, tmp_path):
     env.cfg.secret_key_file=str(tmp_path/'secret.key')
     h=env.usuario('dueno')
-    secret=env.c.post('/api/auth/totp/preparar',headers=h).json()['secreto']
+    datos=env.c.post('/api/auth/totp/preparar',headers=h).json()
+    secret=datos['secreto']
+    # El QR del panel lleva la misma URI que el secreto que se activa
+    assert datos['qr_svg'].startswith('<svg') and 'secret='+secret in datos['uri']
     codigo=pyotp.TOTP(secret).at(env.t)
     r=env.c.post('/api/auth/totp/activar',headers=h,json={'codigo':codigo})
     assert r.status_code==200

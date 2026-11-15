@@ -50,3 +50,4 @@
 .attention-action{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:11px 16px;background:var(--c);border-color:var(--c);color:white;font-size:13px}
 .attention-action:hover{background:var(--c);border-color:var(--c);filter:brightness(.9)}.attention-action .icon{width:17px;height:17px}
 @media(max-width:599px){.attention-head{display:grid;grid-template-columns:34px minmax(0,1fr);padding:18px;gap:10px}.attention-head h2{font-size:20px}.attention-icon{width:34px;height:34px;border-radius:9px}.attention-count{grid-column:2;justify-self:start;margin-left:0}.attention .attention-row{padding:18px;flex-direction:column;align-items:stretch;gap:14px}.attention-action{align-self:stretch}}
+.qr{display:flex;justify-content:center;margin:12px 0}.qr svg{background:#fff;border-radius:8px}

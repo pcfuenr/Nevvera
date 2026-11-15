@@ -21,6 +21,7 @@ from .bd import migrar
 from .modelos import Alerta, Equipo, Evento, Local, Membresia, Nodo, Usuario, SesionAcceso, SolicitudDerecho
 from . import seguridad
 import pyotp
+import segno
 from .seed import sembrar
 
 ESTATICOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -259,7 +260,10 @@ def crear_app(cfg=None, reloj=time.time):
             secret = pyotp.random_base32()
             u.totp_pending = seguridad.cifrador(cfg).encrypt(secret.encode()).decode()
             u.totp_pending_ts = int(app.state.reloj())
-            return {'secreto': secret, 'uri': pyotp.TOTP(secret).provisioning_uri(name=u.nombre, issuer_name='Nevvera')}
+            uri = pyotp.TOTP(secret).provisioning_uri(name=u.nombre, issuer_name='Nevvera')
+            # QR como SVG generado aquí: el panel no carga bibliotecas externas y el secreto no sale a terceros
+            qr = segno.make(uri, error='m').svg_inline(scale=5, border=2, dark='#19313e', light='#ffffff')
+            return {'secreto': secret, 'uri': uri, 'qr_svg': qr}
 
     @app.post('/api/auth/totp/activar')
     def activar_totp(datos: CodigoIn, request: Request):

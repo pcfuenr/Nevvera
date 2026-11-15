@@ -33,7 +33,9 @@ async function revocarMiembro(id) {
 function seguridadHtml(y) {
   return '<section class="card"><h2 class="titulo">Seguridad de la cuenta</h2>' + (y.dos_pasos ? '<p class="mut">Verificación en dos pasos activada.</p>' :
     '<p class="mut">Protege tu acceso con una aplicación de autenticación.</p><button class="btn sm sec" onclick="prepararDosPasos()">Configurar verificación</button>' +
-    (S.totp ? '<p class="mut">Agrega una cuenta en tu aplicación de autenticación e ingresa esta clave. Luego confirma con su código de 6 dígitos. La configuración vence en 10 minutos.</p><code class="hash">' + esc(S.totp.secreto) + '</code><label class="mut" for="codigo-activar">Código</label><input class="campo" id="codigo-activar" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="btn" onclick="activarDosPasos()">Activar</button>' : '')) + '</section>';
+    (S.totp ? '<p class="mut">Escanea este código con tu aplicación de autenticación (Google o Microsoft Authenticator). Luego escribe el código de 6 dígitos que muestra. La configuración vence en 10 minutos.</p>' +
+      (S.totp.qr_svg ? '<div class="qr">' + S.totp.qr_svg + '</div>' : '') +
+      '<p class="mut">¿No puedes escanearlo? Ingresa esta clave a mano:</p><p><code class="hash">' + esc(S.totp.secreto) + '</code></p><label class="mut" for="codigo-activar">Código de 6 dígitos</label><input class="campo" id="codigo-activar" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button class="btn" onclick="activarDosPasos()">Activar</button>' : '')) + '</section>';
 }
 async function prepararDosPasos() { try { S.totp = await api('/auth/totp/preparar',{method:'POST'}); render(true); } catch(e){toast(e.message);} }
 async function activarDosPasos() {
