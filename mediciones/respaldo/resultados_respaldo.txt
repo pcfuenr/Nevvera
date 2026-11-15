@@ -1,0 +1,11 @@
+Respaldo cifrado de la base, 30 días de 120 nodos (10.368.000 lecturas, datos sintéticos).
+PostgreSQL 17.5, Windows AMD64, 12 núcleos. Mide software y disco local, no red ni VPS.
+
+Tamaño de la base:            1287.8 MB
+Tamaño del respaldo cifrado:  64.0 MB (pg_dump custom comprime antes de cifrar)
+Crear respaldo (pg_dump + AES-256-GCM):  15.58 s
+Verificar (descifrar todo):              0.07 s
+Restaurar tras borrar la base:           42.3 s
+Lecturas restauradas: 10.368.000 de 10.368.000 (todas)
+
+Extrapolación lineal a 12 meses (supuesto, no medido): crear ~189 s, restaurar ~515 s.

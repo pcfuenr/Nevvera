@@ -1,0 +1,21 @@
+{
+  "datos": "sintéticos",
+  "nodos": 120,
+  "dias": 30,
+  "lecturas": 10368000,
+  "lecturas_restauradas": 10368000,
+  "postgresql": "17.5",
+  "maquina": "Windows AMD64, 12 núcleos",
+  "base_mb": 1287.8,
+  "respaldo_cifrado_mb": 64.0,
+  "segundos": {
+    "llenar": 193.89,
+    "crear": 15.58,
+    "verificar": 0.07,
+    "restaurar": 42.3
+  },
+  "extrapolado_12_meses_lineal_s": {
+    "crear": 189,
+    "restaurar": 515
+  }
+}
