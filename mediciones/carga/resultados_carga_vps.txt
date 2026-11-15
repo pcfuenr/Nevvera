@@ -1,0 +1,5 @@
+Medición de carga. 120 nodos, 2026-11-15 15:54. Datos sintéticos. Servidor https://nevvera.chilecentral.cloudapp.azure.com, cliente en esta máquina, a través de internet y HTTPS.
+Máquina del cliente: Intel64 Family 6 Model 141 Stepping 1, GenuineIntel, 12 núcleos, Python 3.12.6
+A. Ráfaga de 57600 lecturas: vaciado en 9.69s, 5944 lecturas por segundo, guardadas 57600. Latencia por envío p50 1.038s y p95 2.402s. Meta 200 lect/s o más y vaciado de 300s o menos: cumple.
+B. Régimen normal: 240 envíos, latencia p50 0.198s, p95 0.2456s, máxima 0.3168s.
+C. Alerta de excursión, 40 muestras: alertas creadas 40, avisos 80. Latencia p50 0.143s, p95 0.161s, máxima 0.209s. Meta p95 de 60s o menos: cumple.

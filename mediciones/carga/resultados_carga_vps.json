@@ -1,0 +1,34 @@
+{
+ "fecha": "2026-11-15 15:54",
+ "base": "la del servidor",
+ "servidor": "https://nevvera.chilecentral.cloudapp.azure.com",
+ "nodos": 120,
+ "concurrencia": 16,
+ "maquina": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel, 12 núcleos, Python 3.12.6",
+ "A_rafaga": {
+  "lecturas_enviadas": 57600,
+  "lecturas_guardadas": 57600,
+  "vaciado_s": 9.69,
+  "lecturas_por_s": 5944,
+  "latencia_envio_p50_s": 1.038,
+  "latencia_envio_p95_s": 2.402,
+  "meta": "200 lect/s o más y vaciado de 300s o menos",
+  "cumple": true
+ },
+ "B_regimen_normal": {
+  "envios": 240,
+  "latencia_p50_s": 0.198,
+  "latencia_p95_s": 0.2456,
+  "latencia_max_s": 0.3168
+ },
+ "C_latencia_alerta": {
+  "muestras": 40,
+  "alertas_creadas": 40,
+  "avisos_enviados": 80,
+  "p50_s": 0.143,
+  "p95_s": 0.161,
+  "max_s": 0.209,
+  "meta": "p95 de 60s o menos",
+  "cumple": true
+ }
+}

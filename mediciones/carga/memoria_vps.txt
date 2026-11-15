@@ -1,0 +1,18 @@
+Memoria del VPS durante la prueba de carga (resultados_carga_vps.txt), 2026-11-15 ~18:54 UTC.
+VM Azure Standard B2ats_v2 (2 vCPU, 1 GiB; 836 MB útiles para el sistema), Ubuntu 24.04, Chile Central,
+swap de 2 GB. Muestreo cada 3 s con docker stats y free -m durante las partes A, B y C.
+
+Máximo por contenedor (docker stats, sin caché de páginas):
+  app (uvicorn, 1 proceso)   108,3 MiB
+  db (PostgreSQL 16)          59,7 MiB
+  proxy (Caddy)               36,9 MiB
+  respaldo (en reposo)        12,7 MiB
+  Suma de los máximos        217,6 MiB
+
+Máximo del sistema completo (free -m):
+  RAM usada   428 MB de 836 MB (51 %)
+  Swap usada  119 MB de 2047 MB (en reposo, antes de la prueba, ya usaba ~100 MB)
+
+Conclusión: la instancia de US$9,64 al mes absorbe la ráfaga de 57.600 lecturas sin quedarse sin memoria
+y sin depender del swap. RNF-P-2 (instancia de US$12 al mes o menos, prueba con 120 nodos) cumple.
+Límite: no se midió con el respaldo diario corriendo al mismo tiempo que la ráfaga.
