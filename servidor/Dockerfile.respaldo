@@ -1,0 +1,8 @@
+# Respaldos cifrados diarios (python -m nevvera.respaldo ciclo). Parte de la imagen de PostgreSQL para que
+# pg_dump sea de la misma versión que la base (16). Solo necesita nevvera/respaldo.py y cryptography.
+FROM postgres:16-alpine
+RUN apk add --no-cache python3 py3-cryptography
+COPY nevvera/respaldo.py /app/respaldo.py
+ENV TZ=America/Santiago
+ENTRYPOINT ["python3", "/app/respaldo.py"]
+CMD ["ciclo"]

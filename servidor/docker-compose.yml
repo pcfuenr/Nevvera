@@ -36,7 +36,26 @@ services:
       - caddy_datos:/data
     ports:
       - "8443:443"
+  respaldo:                     # respaldo cifrado diario. Se activa con: docker compose --profile respaldo up -d
+    profiles: ["respaldo"]      # requiere la clave en ./secretos/respaldo.key, ver docs/respaldos.md
+    build:
+      context: .
+      dockerfile: Dockerfile.respaldo
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://nevvera:cambiar-esta-clave@db:5432/nevvera
+      NEVVERA_BACKUP_KEY_FILE: /run/secrets/respaldo.key
+      NEVVERA_BACKUP_DIR: /respaldos
+      NEVVERA_BACKUP_CADA_S: "86400"      # uno al día
+      NEVVERA_BACKUP_CONSERVAR: "14"      # se guardan los últimos 14
+    volumes:
+      - respaldos:/respaldos
+      - ./secretos/respaldo.key:/run/secrets/respaldo.key:ro
 volumes:
   datos:
   seguridad:
   caddy_datos:
+  respaldos:

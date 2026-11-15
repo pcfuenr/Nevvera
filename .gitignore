@@ -12,6 +12,12 @@ venv/
 outbox*.jsonl
 nevvera.key
 
+# Respaldos cifrados y su clave: nunca al repositorio
+secretos/
+respaldos/
+*.enc
+respaldo.key
+
 # Firmware: credenciales reales y binarios de prueba
 firmware/nevvera_nodo/config.h
 firmware/test/test_firmware
