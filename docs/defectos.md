@@ -24,8 +24,10 @@ Severidad: alta si impide avisar o pierde un requisito, media si da un resultado
 |---|---|---|
 | A1 | El firmware no está compilado ni probado en un ESP32 real. Ya valida el certificado del servidor (b7b6c29). | Abierto |
 | A2 | Canales probados solo contra servidores locales que imitan a Gmail y a Meta. WhatsApp Business exige verificar la empresa y aprobar una plantilla. | Abierto |
-| A3 | Faltan respaldos cifrados y cifrado de disco. El certificado HTTPS de Caddy es de desarrollo. | Abierto |
+| A3 | Faltan respaldos cifrados y cifrado de disco. El certificado HTTPS de Caddy es de desarrollo. | Parcial: respaldos cifrados AES-256-GCM con restauración probada en SQLite y PostgreSQL (`docs/respaldos.md`). Falta la copia fuera del servidor, el cifrado del disco del VPS y el certificado real. |
 | A4 | El repositorio no tenía integración continua. | Cerrado: el CI corre en cada push desde e86995a |
 | A5 | Deriva: con k 0,5 y h 4,77 solo 62,7% de las derivas simuladas se avisan con 24h o más (meta 95%). Ninguna combinación de k y h simulada cumple a la vez recall y falsas alarmas. Ver `mediciones/poc1_deteccion`. | Abierto, falta la decisión del equipo |
 | A6 | Disponibilidad: el promedio da 99,79%, pero en la simulación ~15% de los meses quedan bajo 99,5%. Ver `mediciones/confiabilidad`. | Abierto |
-| A7 | Migraciones con Alembic (D5 solo cubre columnas que admiten nulos) y entidad Membresía. | Abierto |
+| A7 | Migraciones con Alembic (D5 solo cubre columnas que admiten nulos) y entidad Membresía. | Cerrado: migraciones 0001 a 0003 y Membresía con alta y baja de personas (`docs/migraciones.md`). |
+| A8 | Volumen: 30 días de 120 nodos ocupan 1,29 GB en PostgreSQL (~15 GB al año). El E1 estimó 8 a 10 GB al año. Ver `mediciones/respaldo`. | Abierto, corregir la cifra o el índice |
+| A9 | Brechas de datos personales B1 a B10: resolver solicitudes de derechos, aviso de privacidad, borrado a los 12 meses frente a la bitácora inmutable, entre otras. Ver `docs/cumplimiento_ley_21719.md`. | Abierto, B5 necesita una decisión del equipo |
