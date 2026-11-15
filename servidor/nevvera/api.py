@@ -27,6 +27,17 @@ from .seed import sembrar
 ESTATICOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 
+class PanelEstatico(StaticFiles):
+    """Archivos del panel con "no-cache": el navegador revalida con el ETag en cada carga (304 si no cambió).
+    Sin esto, el navegador guardaba app.js y admin.js por su cuenta y tras un despliegue seguía mostrando la
+    versión anterior (D11)."""
+
+    def file_response(self, *args, **kwargs):
+        respuesta = super().file_response(*args, **kwargs)
+        respuesta.headers["Cache-Control"] = "no-cache"
+        return respuesta
+
+
 class LecturaIn(BaseModel):
     seq: int = Field(ge=0)
     ts: int = Field(gt=0)
@@ -596,5 +607,5 @@ def crear_app(cfg=None, reloj=time.time):
                 return [json.loads(l) for l in f.readlines()[-40:]][::-1]
 
     if os.path.isdir(ESTATICOS):
-        app.mount("/", StaticFiles(directory=ESTATICOS, html=True), name="panel")
+        app.mount("/", PanelEstatico(directory=ESTATICOS, html=True), name="panel")
     return app

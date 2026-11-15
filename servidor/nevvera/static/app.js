@@ -362,7 +362,7 @@ async function vAlertas() {
 // Local y cuenta
 async function vLocal() {
   const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno', e = S.estado;
-  if (y.requiere_dos_pasos) return pagina('Protege tu cuenta', 'Activa la verificación en dos pasos para administrar tu local.') + seguridadHtml(y) + '<button class="btn sec" onclick="salir()">Cerrar sesión</button>';
+  if (y.requiere_dos_pasos) return '<div class="angosto">' + pagina('Protege tu cuenta', 'Activa la verificación en dos pasos para administrar tu local.') + seguridadHtml(y) + '<button class="btn sec" onclick="salir()">Cerrar sesión</button></div>';
   let h = hdr() + pagina('Mi local', 'Cuenta, reglas de monitoreo y preferencias de avisos.') + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
     '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';

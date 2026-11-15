@@ -130,3 +130,12 @@ def test_migrar_agrega_columnas_nuevas_a_una_base_vieja(tmp_path):
         columnas = {r[1] for r in c.execute(text("PRAGMA table_info(alerta)"))}
         assert {"recibida_ts", "recibida_uid", "nota"} <= columnas
         assert c.execute(text("SELECT mensaje FROM alerta WHERE id = 1")).scalar() == "vieja"   # no se pierden datos
+
+
+def test_el_panel_se_revalida_en_cada_carga(env):
+    """D11: sin Cache-Control el navegador seguía usando admin.js viejo después de un despliegue."""
+    for ruta in ("/", "/app.js", "/admin.js", "/styles.css", "/sw.js"):
+        r = env.c.get(ruta)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+    etag = env.c.get("/admin.js").headers["etag"]
+    assert env.c.get("/admin.js", headers={"if-none-match": etag}).status_code == 304
