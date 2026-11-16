@@ -106,10 +106,32 @@ Los avisos siguen en modo simulado. Para mandar WhatsApp y correo reales hay que
 
 ## 5. Operación
 
-- Actualizar a una versión nueva: `git pull && nv up -d --build`. Las migraciones se aplican solas. Antes, un respaldo manual: `nv exec respaldo python3 /app/respaldo.py crear`.
+- Actualizar a una versión nueva: automático con cada push a `main` (sección 6). A mano: `git pull && nv up -d --build`. Las migraciones se aplican solas. Antes, un respaldo manual: `nv exec respaldo python3 /app/respaldo.py crear`.
 - Respaldos: un archivo diario en el volumen `respaldos`. Falta copiarlos fuera del VPS (A3, ver `docs/respaldos.md`).
 - Registros: `nv logs app`, y los accesos HTTPS en `/data/acceso.log` dentro del contenedor `proxy`, que se borran a los 30 días.
 - El certificado se renueva solo. Let's Encrypt avisa al correo de `NEVVERA_CORREO_ACME` si algo falla.
+
+## 6. Despliegue automático desde GitHub
+
+Con cada push a `main`, si pasan todas las pruebas, el job `desplegar` del CI envía `main` al repositorio del VPS (`~/nevvera.git`) y ejecuta `servidor/despliegue/desplegar.sh`. Ese script reconstruye con `nv up -d --build`, espera a que `https://DOMINIO/api/salud` responda y, si no responde, vuelve a la versión anterior y deja el CI en rojo.
+
+La llave del CI solo puede hacer esas dos cosas: `servidor/despliegue/solo_despliegue.sh` es su comando forzado en `authorized_keys`, así que no abre una consola. Mientras falten los secrets, el job se salta con un aviso y el CI sigue en verde.
+
+Puesta en marcha, una sola vez:
+
+```bash
+# En la VM (usuario nevvera), con ~/nevvera ya en una versión que traiga servidor/despliegue/
+mkdir -p ~/bin && cp ~/nevvera/servidor/despliegue/solo_despliegue.sh ~/bin/ && chmod 755 ~/bin/solo_despliegue.sh
+ssh-keygen -t ed25519 -N "" -C ci-despliegue -f ~/llave-ci
+echo "command=\"$HOME/bin/solo_despliegue.sh\",restrict $(cat ~/llave-ci.pub)" >> ~/.ssh/authorized_keys
+cat ~/llave-ci                      # privada: va al secret VPS_SSH_KEY
+ssh-keyscan -t ed25519 DOMINIO      # va al secret VPS_KNOWN_HOSTS (ejecutarlo desde el PC, no desde la VM)
+rm ~/llave-ci ~/llave-ci.pub        # una vez copiada a GitHub, no se guarda en la VM
+```
+
+En GitHub, el dueño del repositorio (solo él puede): *Settings → Secrets and variables → Actions → New repository secret*, con `VPS_SSH_KEY` (el contenido completo de la llave privada, incluidas las líneas BEGIN y END) y `VPS_KNOWN_HOSTS` (la línea que imprimió `ssh-keyscan`).
+
+Para revocar el acceso del CI: borrar su línea de `~/.ssh/authorized_keys` en la VM.
 
 ## Qué anotar para el informe (E4)
 

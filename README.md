@@ -75,4 +75,4 @@ El panel lo muestra en menos de 30 segundos. Los nombres son `camara`, `congelad
 
 ### Antes de la demo
 
-La alerta de temperatura aparece cuando el equipo lleva **15 minutos** sobre el límite. Para no esperar tanto, entra como dueño → *Local* → Vitrina de carnes y baja la tolerancia a **1 minuto**. Devuélvela a 15 al terminar.
+La alerta de temperatura aparece cuando el equipo lleva su **tolerancia** sobre el límite: 15 minutos por defecto y 5 como mínimo. No se alcanza a ver en vivo, así que conviene subir la temperatura unos minutos antes de mostrar la demo (con la tolerancia en 5 minutos desde *Local*) y llegar con la alerta ya creada. Al terminar: `python3 simulador/control.py todo normal` y la tolerancia de vuelta a 15.

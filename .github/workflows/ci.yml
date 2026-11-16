@@ -53,3 +53,37 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: g++ -std=c++17 -Wall -Wextra -I../nevvera_nodo -o test_firmware test_firmware.cpp && ./test_firmware
+
+  # Solo con push a main y todas las pruebas en verde. Pasos de puesta en marcha en docs/despliegue_vps.md.
+  desplegar:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [servidor-sqlite, servidor-postgres, firmware]
+    runs-on: ubuntu-24.04
+    concurrency: despliegue-vps
+    env:
+      VPS: nevvera@nevvera.chilecentral.cloudapp.azure.com
+    steps:
+      - name: Llave del despliegue
+        id: llave
+        env:
+          LLAVE: ${{ secrets.VPS_SSH_KEY }}
+          HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$LLAVE" ] || [ -z "$HOSTS" ]; then
+            echo "::warning::Faltan los secrets VPS_SSH_KEY y VPS_KNOWN_HOSTS: no se despliega"
+            exit 0
+          fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$LLAVE" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        if: steps.llave.outputs.ok == 'true'
+        with:
+          fetch-depth: 0
+      - name: Enviar main al VPS
+        if: steps.llave.outputs.ok == 'true'
+        run: git push --force "$VPS:nevvera.git" HEAD:refs/heads/main
+      - name: Desplegar
+        if: steps.llave.outputs.ok == 'true'
+        run: ssh "$VPS" desplegar
