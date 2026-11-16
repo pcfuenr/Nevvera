@@ -39,7 +39,7 @@ cd servidor && pip install -r requirements-dev.txt && pytest --cov=nevvera
 # Las mismas pruebas en PostgreSQL
 NEVVERA_TEST_DB=postgresql+psycopg://usuario:clave@localhost:5432/base pytest --cov=nevvera
 
-# Simulador (desde la raíz del repo, con el servidor arriba)
+# Simulador (desde la raíz del repo, con el servidor arriba). Ver la sección Simulación
 python simulador/simulador_nodos.py --escenario excursion --vivo
 
 # Prueba de carga (desde la raíz del repo). Contra un servidor desplegado: --servidor https://dominio
@@ -56,3 +56,23 @@ cd firmware/test && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && .
 ```
 
 Las pruebas del servidor (SQLite y PostgreSQL) y del firmware corren solas en GitHub Actions con cada push (`.github/workflows/ci.yml`).
+
+## Simulación
+
+Como todavía no hay sensores reales instalados, un **simulador hace de los 4 nodos** del local (cámara, congelador, vitrina de carnes y vitrina de pescados). Manda una temperatura cada 30 segundos al servidor, igual que lo haría un ESP32. Los datos son inventados: hay que decirlo al mostrarlos.
+
+### Cambiar los valores mientras corre
+
+Con el simulador corriendo en vivo, desde la raíz del repo:
+
+```bash
+python3 simulador/control.py carnes 7.5      # la vitrina de carnes sube a 7,5 °C
+python3 simulador/control.py pescados apagar # la vitrina de pescados deja de enviar
+python3 simulador/control.py todo normal     # todo vuelve a la normalidad
+```
+
+El panel lo muestra en menos de 30 segundos. Los nombres son `camara`, `congelador`, `carnes` y `pescados`.
+
+### Antes de la demo
+
+La alerta de temperatura aparece cuando el equipo lleva **15 minutos** sobre el límite. Para no esperar tanto, entra como dueño → *Local* → Vitrina de carnes y baja la tolerancia a **1 minuto**. Devuélvela a 15 al terminar.

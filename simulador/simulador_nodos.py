@@ -13,11 +13,14 @@ Escenarios:
   corte      todos los nodos pierden internet 4h y envían lo guardado de golpe al reconectar
 
 Ejemplo (desde la raíz del repo): python simulador/simulador_nodos.py --escenario excursion --vivo
+Contra un servidor real: --url https://... --tokens-archivo ~/.nevvera_tokens (los 4 tokens separados por coma).
+En vivo lee en cada ciclo el archivo de control que escribe control.py, para cambiar un nodo a mano.
 Solo usa la biblioteca estándar de Python.
 """
 import argparse
 import json
 import math
+import os
 import random
 import threading
 import time
@@ -27,6 +30,37 @@ EQUIPOS = [  # nombre, temperatura normal, límite
     ("Cámara de mantención", 2.8, 5.0), ("Congelador", -18.5, -15.0),
     ("Vitrina de carnes", 3.2, 5.0), ("Vitrina de pescados", 1.8, 5.0)]
 PASO = 30
+CONTROL_POR_DEFECTO = os.path.expanduser("~/.nevvera_sim_control.json")
+
+
+def cargar_tokens(ruta):
+    """Los 4 tokens reales de los nodos, en el orden de EQUIPOS, separados por coma o salto de línea."""
+    with open(os.path.expanduser(ruta), encoding="utf-8") as f:
+        partes = [t.strip() for t in f.read().replace("\n", ",").split(",") if t.strip()]
+    if len(partes) != len(EQUIPOS):
+        raise SystemExit(f"{ruta} debe tener {len(EQUIPOS)} tokens separados por coma, tiene {len(partes)}")
+    return {i: t for i, t in enumerate(partes, 1)}
+
+
+def leer_control(ruta):
+    """Lo que control.py dejó para cada nodo: {1: {"temp": 7.5}, 4: {"apagado": True}}. Vacío si no hay o está roto."""
+    try:
+        with open(ruta, encoding="utf-8") as f:
+            return {int(k): v for k, v in json.load(f).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def aplicar_control(i, ts, temp, control):
+    """None si el nodo está apagado a mano; si no, la temperatura a enviar (fijada a mano o la del escenario)."""
+    c = control.get(i)
+    if not c:
+        return temp
+    if c.get("apagado"):
+        return None
+    if "temp" in c:
+        return round(c["temp"] + random.Random(ts * 10 + i).gauss(0, 0.1), 2)
+    return temp
 
 
 def temperatura(i, ts, ahora, escenario):
@@ -69,11 +103,13 @@ def main():
     p.add_argument("--precarga-horas", type=int, default=96)
     p.add_argument("--vivo", action="store_true", help="sigue enviando una lectura cada 30s")
     p.add_argument("--token-formato", default="nodo-e{i}-demo", help="token de cada nodo, con {i} del 1 al 4")
+    p.add_argument("--tokens-archivo", help="archivo con los 4 tokens reales separados por coma (reemplaza --token-formato)")
+    p.add_argument("--control", default=CONTROL_POR_DEFECTO, help="archivo que escribe control.py")
     a = p.parse_args()
 
     ahora = int(time.time()) // PASO * PASO
     inicio = ahora - a.precarga_horas * 3600
-    tok = {i: a.token_formato.format(i=i) for i in range(1, 5)}
+    tok = cargar_tokens(a.tokens_archivo) if a.tokens_archivo else {i: a.token_formato.format(i=i) for i in range(1, 5)}
     corte = 4 * 3600 if a.escenario == "corte" else 0
     silencio = 6 * 60 if a.escenario == "silencio" else 0
     print(f"Precarga de {a.precarga_horas}h para 4 nodos, escenario {a.escenario} (datos simulados)")
@@ -97,15 +133,22 @@ def main():
         [h.join() for h in hilos]
         print(f"Vaciado de {4 * (corte // PASO)} lecturas en {time.perf_counter() - t0:.1f}s")
     if a.vivo:
-        print("En vivo, una lectura cada 30s por nodo. Ctrl+C para cortar.")
+        print(f"En vivo, una lectura cada 30s por nodo. Control manual: {a.control}. Ctrl+C para cortar.", flush=True)
         sig = ahora + PASO
         try:
             while True:
                 time.sleep(max(0, sig - time.time()))
+                control = leer_control(a.control)
                 for i in range(1, 5):
                     if a.escenario == "silencio" and i == 4:
                         continue
-                    enviar(a.url, tok[i], [{"seq": sig // PASO, "ts": sig, "temp_c": temperatura(i, sig, ahora, a.escenario)}])
+                    t = aplicar_control(i, sig, temperatura(i, sig, ahora, a.escenario), control)
+                    if t is None:
+                        continue
+                    try:
+                        enviar(a.url, tok[i], [{"seq": sig // PASO, "ts": sig, "temp_c": t}])
+                    except Exception as e:      # un corte de red no detiene el simulador, como un nodo real
+                        print(f"nodo {i}: no se pudo enviar ({e})", flush=True)
                 sig += PASO
         except KeyboardInterrupt:
             print("Fin.")
