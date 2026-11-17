@@ -10,7 +10,7 @@ from dataclasses import dataclass
 @dataclass
 class Config:
     database_url: str = "sqlite:///nevvera.db"
-    canales: str = "simulado"          # simulado escribe en un archivo, real usa SMTP y WhatsApp Cloud API
+    canales: str = "simulado"          # simulado escribe en un archivo, real usa SMTP y WhatsApp Cloud API, sms solo Vonage
     outbox: str = "outbox.jsonl"
     dev: bool = False                  # habilita las claves demo y las rutas /api/dev
     watchdog_segundos: int = 30        # cada cuánto corre el vigilante, 0 lo desactiva

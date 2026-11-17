@@ -88,7 +88,8 @@ class CanalSMS:
 
     def enviar(self, destino, texto, ts):
         cuerpo = {"api_key": self.api_key, "api_secret": self.api_secret,
-                  "from": self.remitente, "to": destino.lstrip("+"), "text": texto}
+                  "from": self.remitente, "to": destino.lstrip("+"), "text": texto,
+                  "type": "unicode"}          # tildes y °C; sin esto llegan cambiados
         req = urllib.request.Request(self.url, data=json.dumps(cuerpo).encode(),
                                      headers={"Content-Type": "application/json"})
         resp = json.loads(urllib.request.urlopen(req, timeout=15).read())

@@ -10,6 +10,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://nevvera:${NEVVERA_DB_CLAVE:?Defina NEVVERA_DB_CLAVE}@db:5432/nevvera
       NEVVERA_DEV: "0"            # sin claves demo ni rutas /api/dev
+      NEVVERA_CANALES: ${NEVVERA_CANALES:-simulado}
+      VONAGE_API_KEY: ${VONAGE_API_KEY:-}
+      VONAGE_API_SECRET: ${VONAGE_API_SECRET:-}
+      VONAGE_FROM: ${VONAGE_FROM:-Nevvera}
     ports: !reset []              # la aplicación solo se alcanza a través de Caddy
   proxy:
     restart: unless-stopped

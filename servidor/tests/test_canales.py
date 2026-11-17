@@ -145,7 +145,7 @@ def test_sms_envia_por_vonage_y_falla_si_status_no_es_cero(monkeypatch):
     monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv_ok.server_address[1]}")
     CanalSMS().enviar("+56900000002", "ALERTA CRÍTICA. Texto.", T0)
     assert recibidos[0][2] == {"api_key": "v-key", "api_secret": "v-sec", "from": "Nevvera",
-                               "to": "56900000002", "text": "ALERTA CRÍTICA. Texto."}
+                               "to": "56900000002", "text": "ALERTA CRÍTICA. Texto.", "type": "unicode"}
     srv_ok.shutdown()
 
     srv_err, _ = servidor_http(200, b'{"messages": [{"status": "29", "error-text": "Non White-listed Destination"}]}')

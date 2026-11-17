@@ -176,7 +176,7 @@ def _destinatarios(db, cfg, equipo, ts, escalamiento):
 
 
 def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
-    """Envía por correo y WhatsApp al mismo tiempo. WhatsApp solo si la persona dio su consentimiento."""
+    """Envía por los canales activos (correo, WhatsApp, SMS) al mismo tiempo. WhatsApp y SMS solo si la persona dio su consentimiento."""
     prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
     texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
     if tipo == "persistencia":
