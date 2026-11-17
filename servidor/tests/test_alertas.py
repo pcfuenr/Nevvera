@@ -225,3 +225,16 @@ def test_lectura_con_mas_adelanto_del_tolerado_se_rechaza(env):
     assert env.c.post("/api/lecturas", json=ok, headers=env.nodo(1)).status_code == 200
     malo = {"lecturas": [{"seq": 2, "ts": T0 + env.cfg.desfase_max_s + 1, "temp_c": 3}]}
     assert env.c.post("/api/lecturas", json=malo, headers=env.nodo(1)).status_code == 422
+
+
+def test_tolerancia_cero_alerta_con_la_primera_lectura_sobre_el_limite(env):
+    """Con tolerancia 0 (demo) se creaba una alerta con la temperatura en rango: «lleva 0min, marca 3,3°C»."""
+    from nevvera.modelos import Equipo
+    with env.db() as db:
+        db.get(Equipo, 3).tolerancia_min = 0
+        db.commit()
+    env.t = T0
+    assert env.enviar(3, T0 - 600, T0, lambda ts: 3.3)["alertas_nuevas"] == []
+    env.t = T0 + 30
+    r = env.enviar(3, T0 + 30, T0 + 30, lambda ts: 7.5)
+    assert len(r["alertas_nuevas"]) == 1

@@ -358,11 +358,14 @@ def evaluar(db, cfg, canales, equipo, ahora):
     ult = [(r[0], r[1]) for r in db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
                                            .order_by(Lectura.ts.desc()).limit(400)).all()]
     dur = deteccion.duracion_excursion(ult, equipo.limite_c)
-    if dur >= equipo.tolerancia_min * 60 and not _abierta(db, equipo.id, "excursion") \
+    # Exige una lectura sobre el límite: con tolerancia 0, dur = 0 también vale para una lectura normal.
+    if ult and ult[0][1] > equipo.limite_c and dur >= equipo.tolerancia_min * 60 \
+            and not _abierta(db, equipo.id, "excursion") \
             and not _hay_alerta_desde(db, equipo.id, "excursion", ult[0][0] - dur):
         msg = f"{equipo.nombre} lleva {dur // 60}min sobre {fmt(equipo.limite_c, 0)}°C. Ahora marca {fmt(ult[0][1])}°C."
         creadas.append(_crear_alerta(db, cfg, canales, equipo, "excursion", msg, ahora))
-    if ult and ult[0][1] <= equipo.limite_c and not _abierta(db, equipo.id, "deriva")             and not _abierta(db, equipo.id, "excursion"):          # la excursión ya está avisando
+    if ult and ult[0][1] <= equipo.limite_c and not _abierta(db, equipo.id, "deriva") \
+            and not _abierta(db, equipo.id, "excursion"):          # la excursión ya está avisando
         horas, medias, res = cusum_equipo(db, cfg, equipo, ahora)
         if res and res["alarma"] and horas[-1] >= ahora // 3600 - 3:
             hl = deteccion.horas_al_limite(medias, equipo.limite_c, ventana_ritmo(res))
