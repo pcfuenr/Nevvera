@@ -23,6 +23,7 @@ services:
       NEVVERA_DEV: "1"          # claves demo. Quitar en producción
       NEVVERA_OUTBOX: /tmp/outbox.jsonl
       NEVVERA_SECRET_KEY_FILE: /data/nevvera.key
+      ## AÑADIR DATOS DEL SMS ENVIROMENT ACA, NO LOS SUBIRE POR SEGURIDAD
     volumes:
       - seguridad:/data
     ports:

@@ -12,7 +12,7 @@ import pytest
 from aiosmtpd.controller import Controller
 from sqlalchemy import select
 
-from nevvera.canales import CanalSMTP, CanalWhatsApp
+from nevvera.canales import CanalSMTP, CanalSMS, CanalWhatsApp
 from nevvera.modelos import Notificacion
 from tests.conftest import Entorno, T0
 from tests.test_alertas import crear_excursion
@@ -48,7 +48,7 @@ def smtp(monkeypatch):
     ctl.stop()
 
 
-def servidor_http(codigo=200):
+def servidor_http(codigo=200, cuerpo=b"{}"):
     recibidos = []
 
     class H(BaseHTTPRequestHandler):
@@ -57,7 +57,7 @@ def servidor_http(codigo=200):
             recibidos.append((self.path, dict(self.headers), json.loads(self.rfile.read(n))))
             self.send_response(codigo)
             self.end_headers()
-            self.wfile.write(b"{}")
+            self.wfile.write(cuerpo)
 
         def log_message(self, *a):
             pass
@@ -134,5 +134,37 @@ def test_si_whatsapp_falla_el_correo_igual_sale(tmp_path, smtp, monkeypatch):
     with env.db() as db:
         assert {n.canal: n.estado for n in db.scalars(select(Notificacion))} == {"correo": "ok", "whatsapp": "error"}
     assert "Enviada por correo" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
+    env.app.state.engine.dispose()
+    srv.shutdown()
+
+
+def test_sms_envia_por_vonage_y_falla_si_status_no_es_cero(monkeypatch):
+    srv_ok, recibidos = servidor_http(200, b'{"messages": [{"status": "0", "message-id": "m1"}]}')
+    monkeypatch.setenv("VONAGE_API_KEY", "v-key")
+    monkeypatch.setenv("VONAGE_API_SECRET", "v-sec")
+    monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv_ok.server_address[1]}")
+    CanalSMS().enviar("+56900000002", "ALERTA CRÍTICA. Texto.", T0)
+    assert recibidos[0][2] == {"api_key": "v-key", "api_secret": "v-sec", "from": "Nevvera",
+                               "to": "56900000002", "text": "ALERTA CRÍTICA. Texto."}
+    srv_ok.shutdown()
+
+    srv_err, _ = servidor_http(200, b'{"messages": [{"status": "29", "error-text": "Non White-listed Destination"}]}')
+    monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv_err.server_address[1]}")
+    with pytest.raises(RuntimeError, match="Non White-listed Destination"):
+        CanalSMS().enviar("+56900000002", "texto", T0)
+    srv_err.shutdown()
+
+
+def test_alerta_en_modo_sms_envia_y_registra_en_bitacora(tmp_path, monkeypatch):
+    srv, recibidos = servidor_http(200, b'{"messages": [{"status": "0"}]}')
+    monkeypatch.setenv("VONAGE_API_KEY", "v-key")
+    monkeypatch.setenv("VONAGE_API_SECRET", "v-sec")
+    monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv.server_address[1]}")
+    env = Entorno(tmp_path, canales="sms")
+    crear_excursion(env)
+    assert len(recibidos) == 1 and recibidos[0][2]["to"] == "56900000002"
+    with env.db() as db:
+        assert {n.canal: n.estado for n in db.scalars(select(Notificacion))} == {"sms": "ok"}
+    assert "Enviada por SMS" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
     env.app.state.engine.dispose()
     srv.shutdown()

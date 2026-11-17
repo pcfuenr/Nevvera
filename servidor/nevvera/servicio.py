@@ -186,10 +186,13 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     if tipo == "persistencia":
         destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
     for u in destinatarios:
-        if u.correo:
+        if "correo" in canales and u.correo:
             envios.append((u.id, "correo", u.correo))
         if u.consent_wa and u.telefono:
-            envios.append((u.id, "whatsapp", u.telefono))
+            if "whatsapp" in canales:
+                envios.append((u.id, "whatsapp", u.telefono))
+            if "sms" in canales:
+                envios.append((u.id, "sms", u.telefono))
 
     def enviar(e):
         _, canal, destino = e
@@ -215,7 +218,8 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     elif not ok:
         resumen = "Falló el envío por todos los canales"
     else:
-        resumen = "Enviada por " + " y ".join("WhatsApp" if c == "whatsapp" else "correo" for c in ok)
+        nombres = {"whatsapp": "WhatsApp", "sms": "SMS", "correo": "correo"}
+        resumen = "Enviada por " + " y ".join(nombres[c] for c in ok)
     registrar(db, "Persistencia" if tipo == "persistencia" else "Notificación" if tipo == "inicial" else "Escalamiento", f"Alerta {alerta.id}. {resumen}",
               "Sistema", ahora, equipo.local_id)
 

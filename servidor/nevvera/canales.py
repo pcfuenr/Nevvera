@@ -8,6 +8,7 @@ import json
 import os
 import smtplib
 import threading
+import urllib.error
 import urllib.request
 from email.message import EmailMessage
 
@@ -75,7 +76,36 @@ class CanalWhatsApp:
         urllib.request.urlopen(req, timeout=15).read()
 
 
+class CanalSMS:
+    """SMS vía Vonage (https://dashboard.nexmo.com): 2 EUR de prueba gratis sin tarjeta ni app."""
+    nombre = "sms"
+
+    def __init__(self):
+        self.api_key = os.environ["VONAGE_API_KEY"]
+        self.api_secret = os.environ["VONAGE_API_SECRET"]
+        self.remitente = os.getenv("VONAGE_FROM", "Nevvera")
+        self.url = os.getenv("VONAGE_API_URL", "https://rest.nexmo.com/sms/json")
+
+    def enviar(self, destino, texto, ts):
+        cuerpo = {"api_key": self.api_key, "api_secret": self.api_secret,
+                  "from": self.remitente, "to": destino.lstrip("+"), "text": texto}
+        req = urllib.request.Request(self.url, data=json.dumps(cuerpo).encode(),
+                                     headers={"Content-Type": "application/json"})
+        resp = json.loads(urllib.request.urlopen(req, timeout=15).read())
+        msg = (resp.get("messages") or [{}])[0]
+        if msg.get("status") != "0":
+            raise RuntimeError(msg.get("error-text", "Error al enviar SMS"))
+
+
 def crear_canales(cfg):
+    if cfg.canales == "sms":
+        return {"sms": CanalSMS()}
     if cfg.canales == "real":
-        return {"correo": CanalSMTP(), "whatsapp": CanalWhatsApp()}
-    return {"correo": CanalArchivo("correo", cfg.outbox), "whatsapp": CanalArchivo("whatsapp", cfg.outbox)}
+        c = {"correo": CanalSMTP(), "whatsapp": CanalWhatsApp()}
+        if os.getenv("VONAGE_API_KEY"):
+            c["sms"] = CanalSMS()
+        return c
+    c = {"correo": CanalArchivo("correo", cfg.outbox), "whatsapp": CanalArchivo("whatsapp", cfg.outbox)}
+    if os.getenv("VONAGE_API_KEY"):
+        c["sms"] = CanalArchivo("sms", cfg.outbox)
+    return c
