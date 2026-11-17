@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 
 from . import deteccion
@@ -281,10 +281,19 @@ def medias_cerradas(db, cfg, equipo_id, ahora):
     return [f[0] for f in filas], [f[1] / f[2] for f in filas]
 
 
+def inicio_cusum(db, equipo):
+    """Hora desde la que suma el CUSUM. Las horas de una excursión ya resuelta no cuentan como deriva:
+    sin esto la suma quedaba días sobre h y avisaba una deriva que no existía (defecto D12)."""
+    fin = db.scalar(select(func.max(Alerta.resuelta_ts)).where(
+        Alerta.equipo_id == equipo.id, Alerta.tipo == "excursion", Alerta.resuelta_ts.is_not(None)))
+    return max(equipo.cusum_desde or 0, fin // 3600 + 1 if fin else 0)
+
+
 def cusum_equipo(db, cfg, equipo, ahora):
     """Medias horarias del equipo y su CUSUM, contando solo desde el último reinicio de la suma."""
     horas, medias = medias_cerradas(db, cfg, equipo.id, ahora)
-    desde = next((i for i, hh in enumerate(horas) if hh >= equipo.cusum_desde), len(horas))
+    inicio = inicio_cusum(db, equipo)
+    desde = next((i for i, hh in enumerate(horas) if hh >= inicio), len(horas))
     return horas, medias, deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde)
 
 
@@ -353,7 +362,7 @@ def evaluar(db, cfg, canales, equipo, ahora):
             and not _hay_alerta_desde(db, equipo.id, "excursion", ult[0][0] - dur):
         msg = f"{equipo.nombre} lleva {dur // 60}min sobre {fmt(equipo.limite_c, 0)}°C. Ahora marca {fmt(ult[0][1])}°C."
         creadas.append(_crear_alerta(db, cfg, canales, equipo, "excursion", msg, ahora))
-    if ult and ult[0][1] <= equipo.limite_c and not _abierta(db, equipo.id, "deriva"):
+    if ult and ult[0][1] <= equipo.limite_c and not _abierta(db, equipo.id, "deriva")             and not _abierta(db, equipo.id, "excursion"):          # la excursión ya está avisando
         horas, medias, res = cusum_equipo(db, cfg, equipo, ahora)
         if res and res["alarma"] and horas[-1] >= ahora // 3600 - 3:
             hl = deteccion.horas_al_limite(medias, equipo.limite_c, ventana_ritmo(res))
