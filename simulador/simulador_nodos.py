@@ -67,7 +67,10 @@ def temperatura(i, ts, ahora, escenario):
     """Temperatura del equipo i (1 a 4) a la hora ts. Determinista: la misma hora da el mismo valor."""
     nombre, base, limite = EQUIPOS[i - 1]
     r = random.Random(ts * 10 + i)
-    t = base + 0.12 * math.sin(ts / 86400 * 2 * math.pi) + r.gauss(0, 0.12)
+    # Como el refrigerador de la PoC: el termostato tapa casi todo el ciclo del día y cada hora varía
+    # por carga y compresor. Un ciclo de ±0,12 °C sin esa variación daba una deriva falsa cada madrugada.
+    carga = random.Random((ts // 3600) * 10 + i).gauss(0, 0.08)
+    t = base + 0.03 * math.sin(ts / 86400 * 2 * math.pi) + carga + r.gauss(0, 0.12)
     if (ts // 600) % 14 == i and r.random() < 0.9 and (ts % 600) < 180:    # puerta abierta unos 3min cada ~2h
         t += 1.8 * (1 - (ts % 600) / 180)
     if i == 3 and escenario == "deriva" and ts > ahora - 18 * 3600:
