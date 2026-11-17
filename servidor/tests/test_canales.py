@@ -12,7 +12,8 @@ import pytest
 from aiosmtpd.controller import Controller
 from sqlalchemy import select
 
-from nevvera.canales import CanalSMTP, CanalSMS, CanalWhatsApp
+from nevvera.canales import CanalSMTP, CanalSMS, CanalWhatsApp, crear_canales
+from nevvera.config import Config
 from nevvera.modelos import Notificacion
 from tests.conftest import Entorno, T0
 from tests.test_alertas import crear_excursion
@@ -168,3 +169,17 @@ def test_alerta_en_modo_sms_envia_y_registra_en_bitacora(tmp_path, monkeypatch):
     assert "Enviada por SMS" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
     env.app.state.engine.dispose()
     srv.shutdown()
+
+
+def test_canales_por_lista_sin_exigir_los_demas(monkeypatch):
+    """Con NEVVERA_CANALES=whatsapp,sms no hace falta configurar el correo."""
+    for v in ("SMTP_HOST", "VONAGE_API_KEY"):
+        monkeypatch.delenv(v, raising=False)
+    monkeypatch.setenv("WA_TOKEN", "t")
+    monkeypatch.setenv("WA_PHONE_ID", "1")
+    assert set(crear_canales(Config(canales="whatsapp"))) == {"whatsapp"}
+    monkeypatch.setenv("VONAGE_API_KEY", "k")
+    monkeypatch.setenv("VONAGE_API_SECRET", "s")
+    assert set(crear_canales(Config(canales="whatsapp, sms"))) == {"whatsapp", "sms"}
+    with pytest.raises(ValueError, match="wsp"):
+        crear_canales(Config(canales="whatsapp,wsp"))

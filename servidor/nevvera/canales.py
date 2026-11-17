@@ -98,14 +98,21 @@ class CanalSMS:
             raise RuntimeError(msg.get("error-text", "Error al enviar SMS"))
 
 
+REALES = {"correo": CanalSMTP, "whatsapp": CanalWhatsApp, "sms": CanalSMS}
+
+
 def crear_canales(cfg):
-    if cfg.canales == "sms":
-        return {"sms": CanalSMS()}
-    if cfg.canales == "real":
-        c = {"correo": CanalSMTP(), "whatsapp": CanalWhatsApp()}
-        if os.getenv("VONAGE_API_KEY"):
-            c["sms"] = CanalSMS()
-        return c
+    """simulado escribe en un archivo; real usa correo y WhatsApp (y SMS si hay clave de Vonage); o una lista de
+    canales reales separados por coma, como "whatsapp" o "whatsapp,sms", para activar cada uno sin los demás."""
+    if cfg.canales != "simulado":
+        nombres = ["correo", "whatsapp"] if cfg.canales == "real" else [n.strip() for n in cfg.canales.split(",") if n.strip()]
+        if cfg.canales == "real" and os.getenv("VONAGE_API_KEY"):
+            nombres.append("sms")
+        desconocidos = sorted(set(nombres) - set(REALES))
+        if desconocidos or not nombres:
+            raise ValueError(f"NEVVERA_CANALES no reconoce {', '.join(desconocidos) or 'un valor vacío'}: "
+                             "use simulado, real o una lista de correo, whatsapp y sms")
+        return {n: REALES[n]() for n in nombres}
     c = {"correo": CanalArchivo("correo", cfg.outbox), "whatsapp": CanalArchivo("whatsapp", cfg.outbox)}
     if os.getenv("VONAGE_API_KEY"):
         c["sms"] = CanalArchivo("sms", cfg.outbox)
