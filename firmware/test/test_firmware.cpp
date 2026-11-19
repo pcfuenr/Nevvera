@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "../nevvera_nodo/buffer_circular.h"
 #include "../nevvera_nodo/alarma_local.h"
+#include "../nevvera_nodo/lectura_sensor.h"
 
 static Lectura lect(uint32_t ts, int16_t c) { return Lectura{ts / 30, ts, c}; }
 
@@ -77,6 +78,28 @@ static void test_alarma_no_suena_por_una_apertura_breve() {
   for (int i = 0; i < 200; i++, t += 30) assert(!a.actualizar(t, 350));
 }
 
+static void test_lectura_se_redondea_y_no_se_trunca() {
+  int16_t c = 0;
+  assert(a_centi(4.996f, RANGO_DS18B20, &c) && c == 500);
+  assert(a_centi(-18.25f, RANGO_DS18B20, &c) && c == -1825);
+  assert(a_centi(3.2f, RANGO_DHT11, &c) && c == 320);
+}
+
+static void test_error_de_ds18b20_no_se_guarda() {
+  int16_t c = 7;
+  assert(!a_centi(-127.0f, RANGO_DS18B20, &c));
+  assert(c == 7);                                  // no se toca el valor si la lectura es inválida
+}
+
+static void test_dht11_rechaza_nan_y_valores_fuera_de_su_rango() {
+  int16_t c = 0;
+  assert(!a_centi(NAN, RANGO_DHT11, &c));          // la biblioteca devuelve NaN si el sensor no responde
+  assert(!a_centi(-18.0f, RANGO_DHT11, &c));       // no mide bajo cero
+  assert(!a_centi(51.0f, RANGO_DHT11, &c));
+  assert(a_centi(0.0f, RANGO_DHT11, &c) && c == 0);
+  assert(a_centi(50.0f, RANGO_DHT11, &c) && c == 5000);
+}
+
 int main() {
   test_24h_caben_en_2880();
   test_lleno_pisa_la_mas_vieja_y_cuenta_perdidas();
@@ -86,6 +109,9 @@ int main() {
   test_seq_es_estable_ante_reinicios();
   test_alarma_suena_a_los_15min_y_se_apaga_al_bajar();
   test_alarma_no_suena_por_una_apertura_breve();
-  printf("8 pruebas del firmware OK\n");
+  test_lectura_se_redondea_y_no_se_trunca();
+  test_error_de_ds18b20_no_se_guarda();
+  test_dht11_rechaza_nan_y_valores_fuera_de_su_rango();
+  printf("11 pruebas del firmware OK\n");
   return 0;
 }
