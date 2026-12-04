@@ -1,5 +1,5 @@
 const CLAVE = 'nevvera_clave';
-const S = {yo: null, estado: null, solicitudes: [], mostrarMisDatos: false, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
+const S = {yo: null, estado: null, solicitudes: [], solicitudesPendientes: [], mostrarMisDatos: false, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
            alertaId: null, det: null, lect: null, serieA: null, abierta: null,
            eqSel: null, lectE: null, serie: null, rango: 24,
            cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, csv: ''};
@@ -402,10 +402,11 @@ function solicitudesUnicas(items) {
 function misDatosHtml() {
   const d = S.misDatos;
   const solicitudes = S.solicitudes.filter(q => q.tipo !== 'acceso');
-  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora.</p>';
+  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp en todos sus locales.</p>';
   if (d && S.mostrarMisDatos) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
     blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
-  h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + q.estado + ')').join(', ') + '.' : 'Sin solicitudes registradas.');
+  h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + esc(q.estado) + ')' +
+    (q.estado === 'rechazada' && q.motivo_rechazo ? ': ' + esc(q.motivo_rechazo) : '')).join(', ') + '.' : 'Sin solicitudes registradas.');
   return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
     Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">' + (t === 'acceso' ? (S.mostrarMisDatos ? 'Ocultar mis datos' : 'Ver mis datos') : 'Pedir ' + DERECHOS[t].toLowerCase()) + '</button>').join('') + '</div></div>';
 }

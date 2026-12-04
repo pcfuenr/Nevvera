@@ -1,4 +1,4 @@
-﻿// Administración del local, personas con acceso y verificación en dos pasos.
+// Administración del local, personas con acceso y verificación en dos pasos.
 function cambioLocalHtml(y) {
   if (!y.locales || y.locales.length < 2) return '';
   return '<section class="card"><label class="mut" for="elegir-local">Local que estás viendo</label><select class="campo" id="elegir-local" onchange="cambiarLocal(+this.value)">' +
@@ -7,8 +7,27 @@ function cambioLocalHtml(y) {
 async function cambiarLocal(id) { try { await api('/auth/local', {method:'POST', body:JSON.stringify({local_id:id})}); S.yo = await api('/yo'); await refrescar(); render(); toast('Local cambiado'); } catch(e){ toast(e.message); } }
 async function personasHtml() {
   const lista = S.miembros = await api('/miembros').catch(() => []);
+  const solicitudes = S.solicitudesPendientes = await api('/derechos/pendientes');
   const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + (m.turno ? ' · turno ' + m.turno : '') + '</span></span>' +
     (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</div>';
+  const solicitud = q => {
+    const aviso = q.plazo_vencido ? '<p class="mut">Plazo de 30 días vencido; requiere atención.</p>'
+      : q.aviso_plazo ? '<p class="mut">Aviso: quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
+    const accion = q.tipo === 'rectificacion'
+      ? '<label class="mut" for="derecho-nombre-' + q.id + '">Nombre corregido</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.nombre) + '">' +
+        '<label class="mut" for="derecho-correo-' + q.id + '">Correo corregido (vacío para quitarlo)</label><input class="campo" id="derecho-correo-' + q.id + '" type="email" maxlength="120" value="' + esc(q.correo || '') + '">' +
+        '<button class="btn sm" onclick="resolverDerecho(' + q.id + ',\'rectificacion\')">Guardar rectificación</button>'
+      : q.tipo === 'supresion'
+        ? '<p class="mut">Se quitará el acceso a este local. El historial se conservará y la seudonimización seguirá el plazo de baja existente.</p>' +
+          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'supresion\')">Revocar acceso y resolver</button>'
+        : '<p class="mut">Se retirará el consentimiento para avisos de WhatsApp en todos los locales de esta cuenta.</p>' +
+          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y resolver</button>';
+    const rechazo = q.tipo === 'supresion' || q.tipo === 'oposicion'
+      ? '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar solicitud</button>' : '';
+    return '<div class="card"><div class="row"><b>' + esc(({rectificacion:'Rectificación',supresion:'Supresión',oposicion:'Oposición'})[q.tipo] || q.tipo) +
+      '</b><span class="mut">' + fecha(q.ts) + '</span></div><p class="mut">Persona: ' + esc(q.nombre) + ' · ' +
+      (q.activa ? 'acceso activo' : 'sin acceso activo') + '</p>' + aviso + accion + rechazo + '</div>';
+  };
   return '<details class="card"><summary>Personas con acceso al local</summary>' + lista.map(fila).join('') +
     '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
     '<h2 class="titulo">Dar acceso</h2><label class="mut" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
@@ -16,6 +35,8 @@ async function personasHtml() {
     '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
     '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
     '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
+    '<details class="card"><summary>Solicitudes de datos (' + solicitudes.length + ' pendientes)</summary>' +
+    (solicitudes.length ? solicitudes.map(solicitud).join('') : '<p class="mut">No hay solicitudes pendientes.</p>') + '</details>' +
     (S.nuevaClave ? '<section class="card"><h2 class="titulo">Clave de ' + esc(S.nuevaClave.nombre) + '</h2><p class="mut">Entrégala en persona. Solo se muestra una vez.</p><input class="campo" readonly aria-label="Clave de acceso nueva" value="' + esc(S.nuevaClave.clave) + '"><button class="btn sm sec" onclick="S.nuevaClave=null;render()">Ya la entregué</button></section>' : '');
 }
 async function agregarMiembro() {
@@ -29,6 +50,29 @@ async function revocarMiembro(id) {
   const m = (S.miembros || []).find(x => x.id === id);
   if (!m || !confirm('¿Quitar el acceso de ' + m.nombre + ' a este local?')) return;
   try { await api('/miembros/' + id + '/revocar', {method:'POST'}); render(); toast('Acceso quitado'); } catch(e){ toast(e.message); }
+}
+async function resolverDerecho(id, tipo) {
+  const datos = {};
+  if (tipo === 'rectificacion') {
+    datos.nombre = document.getElementById('derecho-nombre-' + id).value;
+    datos.correo = document.getElementById('derecho-correo-' + id).value;
+  } else if (tipo === 'supresion' && !confirm('Se revocará el acceso de esta persona a este local. ¿Continuar?')) return;
+  try {
+    await api('/derechos/' + id + '/resolver', {method:'POST', body:JSON.stringify(datos)});
+    await render();
+    toast('Solicitud de ' + tipo + ' resuelta');
+  } catch(e) { toast(e.message); }
+}
+async function rechazarDerecho(id) {
+  const motivo = prompt('Indique el motivo del rechazo (obligatorio, máximo 500 caracteres):');
+  if (motivo === null) return;
+  if (!motivo.trim()) { toast('El motivo del rechazo es obligatorio'); return; }
+  if (motivo.trim().length > 500) { toast('El motivo no puede superar 500 caracteres'); return; }
+  try {
+    await api('/derechos/' + id + '/rechazar', {method:'POST', body:JSON.stringify({motivo})});
+    await render();
+    toast('Solicitud rechazada');
+  } catch(e) { toast(e.message); }
 }
 function seguridadHtml(y) {
   return '<section class="card"><h2 class="titulo">Seguridad de la cuenta</h2>' + (y.dos_pasos ? '<p class="mut">Verificación en dos pasos activada.</p>' :
