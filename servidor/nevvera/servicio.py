@@ -602,7 +602,7 @@ def solicitar_derecho(db, usuario, tipo, ahora):
     """Registra la solicitud. Para acceso devuelve de inmediato los datos que Nevvera guarda de la persona."""
     if tipo not in TIPOS_DERECHO:
         raise ValueError("Tipo de solicitud no válido")
-    s = SolicitudDerecho(usuario_id=usuario.id, tipo=tipo, ts=ahora)
+    s = SolicitudDerecho(usuario_id=usuario.id, local_id=usuario.local_id, tipo=tipo, ts=ahora)
     db.add(s)
     db.flush()
     registrar(db, "Solicitud de derecho", f"Solicitud {s.id} de {tipo} de datos personales registrada",

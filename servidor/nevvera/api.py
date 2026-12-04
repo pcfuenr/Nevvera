@@ -18,7 +18,8 @@ from . import servicio
 from .canales import crear_canales
 from .config import Config
 from .bd import migrar
-from .modelos import Alerta, Equipo, Evento, Local, Membresia, Nodo, Usuario, SesionAcceso, SolicitudDerecho
+from .modelos import (Alerta, Consentimiento, Equipo, Evento, Local, Membresia, Nodo, Usuario, SesionAcceso,
+                      SolicitudDerecho)
 from . import seguridad
 import pyotp
 import segno
@@ -96,6 +97,15 @@ class ConsentimientoIn(BaseModel):
 
 class DerechoIn(BaseModel):
     tipo: str = Field(max_length=16)
+
+
+class ResolverDerechoIn(BaseModel):
+    nombre: str | None = Field(None, max_length=60)
+    correo: str | None = Field(None, max_length=120)
+
+
+class RechazarDerechoIn(BaseModel):
+    motivo: str = Field(min_length=1, max_length=500)
 
 
 class TextoIn(BaseModel):
@@ -521,8 +531,121 @@ def crear_app(cfg=None, reloj=time.time):
     def mis_derechos(request: Request):
         with Session(engine) as db:
             u = usuario_de(db, request)
-            return [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
+            return [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado,
+                     "resuelta_ts": q.resuelta_ts, "motivo_rechazo": q.motivo_rechazo} for q in
                     db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == u.id).order_by(SolicitudDerecho.id.desc()))]
+
+    @app.get("/api/derechos/pendientes")
+    def derechos_pendientes(request: Request):
+        ahora = int(app.state.reloj())
+        with Session(engine) as db:
+            u = usuario_de(db, request, ["dueno"])
+            filas = db.execute(select(SolicitudDerecho, Usuario)
+                               .join(Usuario, Usuario.id == SolicitudDerecho.usuario_id)
+                               .where(SolicitudDerecho.local_id == u.local_id,
+                                      SolicitudDerecho.estado == "recibida")
+                               .order_by(SolicitudDerecho.ts, SolicitudDerecho.id)).all()
+            salida = []
+            for q, persona in filas:
+                membresia = servicio.membresia_en(db, persona.id, u.local_id, solo_activa=False)
+                vence_ts = q.ts + 30 * 86400
+                dias_abierta = max(0, (ahora - q.ts) // 86400)
+                salida.append({
+                    "id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado,
+                    "usuario_id": persona.id, "nombre": persona.nombre, "correo": persona.correo,
+                    "membresia_id": membresia.id if membresia else None,
+                    "activa": membresia.activa if membresia else False,
+                    "vence_ts": vence_ts, "dias_abierta": dias_abierta,
+                    "aviso_plazo": dias_abierta >= 20, "plazo_vencido": ahora >= vence_ts,
+                })
+            return salida
+
+    def revocar_acceso(db, dueno, membresia, ahora):
+        if not membresia.activa:
+            raise HTTPException(409, "El acceso ya estaba revocado")
+        if membresia.usuario_id == dueno.id:
+            raise HTTPException(409, "No puede revocar su propio acceso")
+        membresia.activa, membresia.hasta = False, ahora
+        for sesion in db.scalars(select(SesionAcceso).where(
+                SesionAcceso.usuario_id == membresia.usuario_id,
+                SesionAcceso.local_id == membresia.local_id)).all():
+            db.delete(sesion)
+        persona = db.get(Usuario, membresia.usuario_id)
+        servicio.registrar(db, "Acceso",
+                           f"Acceso revocado a la persona N.º {persona.id} ({servicio.ROLES_TXT[membresia.rol]})",
+                           servicio.actor_usuario(dueno), ahora, dueno.local_id)
+        return miembro_dict(membresia, persona)
+
+    @app.post("/api/derechos/{solicitud_id}/resolver")
+    def resolver_derecho(solicitud_id: int, datos: ResolverDerechoIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            solicitud = db.get(SolicitudDerecho, solicitud_id)
+            if not solicitud or solicitud.local_id != u.local_id:
+                raise HTTPException(404, "Solicitud no encontrada")
+            if solicitud.estado != "recibida":
+                raise HTTPException(409, "La solicitud ya fue atendida")
+
+            persona = db.get(Usuario, solicitud.usuario_id)
+            membresia = servicio.membresia_en(db, persona.id, u.local_id, solo_activa=False)
+            if solicitud.tipo == "rectificacion":
+                nombre = (datos.nombre or "").strip()
+                if not nombre:
+                    raise HTTPException(422, "Indique el nombre corregido")
+                persona.nombre = nombre
+                persona.correo = (datos.correo or "").strip() or None
+                texto = f"Rectificación aplicada en la solicitud {solicitud.id} para la persona N.º {persona.id}"
+            elif solicitud.tipo == "supresion":
+                if not membresia:
+                    raise HTTPException(409, "La persona no tiene una membresía en este local")
+                if membresia.activa:
+                    revocar_acceso(db, u, membresia, ahora)
+                texto = f"Supresión atendida en la solicitud {solicitud.id} para la persona N.º {persona.id}"
+            elif solicitud.tipo == "oposicion":
+                if not membresia:
+                    raise HTTPException(409, "La persona no tiene una membresía en este local")
+                persona.consent_wa = False
+                db.add(Consentimiento(usuario_id=persona.id, canal="whatsapp", otorgado=False, ts=ahora))
+                servicio.registrar(db, "Consentimiento", "Consentimiento de WhatsApp retirado por solicitud de oposición",
+                                   servicio.actor_usuario(u), ahora, u.local_id)
+                texto = f"Oposición atendida en la solicitud {solicitud.id} para la persona N.º {persona.id}"
+            else:
+                raise HTTPException(409, "Este tipo de solicitud no admite resolución desde el local")
+
+            solicitud.estado = "atendida"
+            solicitud.resuelta_ts = ahora
+            solicitud.resuelta_por_uid = u.id
+            servicio.registrar(db, "Solicitud de derecho", texto, servicio.actor_usuario(u), ahora, u.local_id)
+            return {"id": solicitud.id, "tipo": solicitud.tipo, "estado": solicitud.estado,
+                    "resuelta_ts": solicitud.resuelta_ts}
+
+    @app.post("/api/derechos/{solicitud_id}/rechazar")
+    def rechazar_derecho(solicitud_id: int, datos: RechazarDerechoIn, request: Request):
+        ahora = int(app.state.reloj())
+        motivo = datos.motivo.strip()
+        if not motivo:
+            raise HTTPException(422, "Indique el motivo del rechazo")
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            solicitud = db.get(SolicitudDerecho, solicitud_id)
+            if not solicitud or solicitud.local_id != u.local_id:
+                raise HTTPException(404, "Solicitud no encontrada")
+            if solicitud.estado != "recibida":
+                raise HTTPException(409, "La solicitud ya fue atendida")
+            if solicitud.tipo not in ("supresion", "oposicion"):
+                raise HTTPException(409, "Solo se pueden rechazar solicitudes de supresión u oposición")
+
+            solicitud.estado = "rechazada"
+            solicitud.resuelta_ts = ahora
+            solicitud.resuelta_por_uid = u.id
+            solicitud.motivo_rechazo = motivo
+            servicio.registrar(
+                db, "Solicitud de derecho",
+                f"Solicitud {solicitud.id} de {solicitud.tipo} rechazada para la persona N.º {solicitud.usuario_id}",
+                servicio.actor_usuario(u), ahora, u.local_id)
+            return {"id": solicitud.id, "tipo": solicitud.tipo, "estado": solicitud.estado,
+                    "resuelta_ts": solicitud.resuelta_ts, "motivo_rechazo": solicitud.motivo_rechazo}
 
     def miembro_dict(m, persona):
         return {"id": m.id, "nombre": persona.nombre, "rol": m.rol, "rol_texto": servicio.ROLES_TXT[m.rol],
@@ -572,18 +695,7 @@ def crear_app(cfg=None, reloj=time.time):
             m = db.get(Membresia, membresia_id)
             if not m or m.local_id != u.local_id:
                 raise HTTPException(404, "Persona no encontrada")
-            if not m.activa:
-                raise HTTPException(409, "El acceso ya estaba revocado")
-            if m.usuario_id == u.id:
-                raise HTTPException(409, "No puede revocar su propio acceso")
-            m.activa, m.hasta = False, ahora
-            for s in db.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == m.usuario_id,
-                                                           SesionAcceso.local_id == m.local_id)).all():
-                db.delete(s)
-            persona = db.get(Usuario, m.usuario_id)
-            servicio.registrar(db, "Acceso", f"Acceso revocado a la persona N.º {persona.id} ({servicio.ROLES_TXT[m.rol]})",
-                               servicio.actor_usuario(u), ahora, u.local_id)
-            return miembro_dict(m, persona)
+            return revocar_acceso(db, u, m, ahora)
 
     @app.post("/api/reporte/verificar")
     def verificar_reporte(datos: TextoIn):

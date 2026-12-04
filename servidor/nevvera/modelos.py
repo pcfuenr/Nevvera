@@ -117,9 +117,13 @@ class SolicitudDerecho(Base):
     __tablename__ = "solicitud_derecho"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
+    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"), nullable=True, index=True)
     tipo: Mapped[str] = mapped_column(String(16))          # acceso, rectificacion, supresion u oposicion
     ts: Mapped[int] = mapped_column(BigInteger)
     estado: Mapped[str] = mapped_column(String(12), default="recibida")
+    resuelta_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    resuelta_por_uid: Mapped[int] = mapped_column(ForeignKey("usuario.id"), nullable=True)
+    motivo_rechazo: Mapped[str] = mapped_column(String(500), nullable=True)
 
 
 class Alerta(Base):
