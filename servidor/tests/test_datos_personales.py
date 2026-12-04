@@ -6,7 +6,8 @@ import sys
 from sqlalchemy import select
 
 from nevvera import servicio
-from nevvera.modelos import Consentimiento, Evento, Lectura, MediaHoraria, SesionAcceso
+from nevvera.modelos import (Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, SesionAcceso,
+                             SolicitudDerecho, Usuario)
 from tests.conftest import T0
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +31,97 @@ def test_derechos_exige_acceso_y_cada_persona_ve_solo_lo_suyo(env):
     assert env.c.post("/api/derechos", json={"tipo": "acceso"}).status_code == 401
     env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario())
     assert env.c.get("/api/derechos", headers=env.usuario("encargado2")).json() == []
+
+
+def test_dueno_resuelve_rectificacion_y_solo_ve_solicitudes_de_su_local(env):
+    pedir = env.c.post("/api/derechos", json={"tipo": "rectificacion"}, headers=env.usuario()).json()
+    dueno = env.usuario("dueno")
+    pendientes = env.c.get("/api/derechos/pendientes", headers=dueno)
+    assert pendientes.status_code == 200
+    assert [q["id"] for q in pendientes.json()] == [pedir["solicitud"]]
+    assert env.c.get("/api/derechos/pendientes", headers=env.usuario()).status_code == 403
+    with env.db() as db:
+        otro = Local(nombre="Otro local")
+        db.add(otro)
+        db.flush()
+        db.add(Membresia(usuario_id=1, local_id=otro.id, rol="dueno", activa=True, desde=env.t))
+        db.commit()
+        otro_id = otro.id
+    sesion = env.c.post("/api/auth/sesion", json={"clave": "dueno-demo", "local_id": otro_id}).json()["token"]
+    assert env.c.get("/api/derechos/pendientes", headers={"x-api-key": sesion}).json() == []
+
+    r = env.c.post(f"/api/derechos/{pedir['solicitud']}/resolver", headers=dueno,
+                   json={"nombre": "Javiera Soto Actualizada", "correo": "javiera@ejemplo.cl"})
+    assert r.status_code == 200 and r.json()["estado"] == "atendida"
+    assert env.c.get("/api/derechos", headers=env.usuario()).json()[0]["estado"] == "atendida"
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert (persona.nombre, persona.correo) == ("Javiera Soto Actualizada", "javiera@ejemplo.cl")
+        solicitud = db.get(SolicitudDerecho, pedir["solicitud"])
+        assert solicitud.resuelta_ts == env.t and solicitud.resuelta_por_uid == 1
+    assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
+
+
+def test_supresion_revoca_solo_la_membresia_del_local_y_cierra_solicitud(env):
+    solicitud = env.c.post("/api/derechos", json={"tipo": "supresion"}, headers=env.usuario()).json()
+    with env.db() as db:
+        otro = Local(nombre="Otro local")
+        db.add(otro)
+        db.flush()
+        db.add(Membresia(usuario_id=2, local_id=otro.id, rol="lectura", activa=True, desde=env.t))
+        db.flush()
+        otro_id = otro.id
+        db.commit()
+
+    r = env.c.post(f"/api/derechos/{solicitud['solicitud']}/resolver",
+                   headers=env.usuario("dueno"), json={})
+    assert r.status_code == 200
+    with env.db() as db:
+        membresias = db.scalars(select(Membresia).where(Membresia.usuario_id == 2).order_by(Membresia.id)).all()
+        assert [(m.local_id, m.activa) for m in membresias] == [(1, False), (otro_id, True)]
+    assert env.c.post(f"/api/derechos/{solicitud['solicitud']}/resolver",
+                      headers=env.usuario("dueno"), json={}).status_code == 409
+
+
+def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
+    solicitud = env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario()).json()
+    env.t += 20 * 86400
+    dueno = env.usuario("dueno")
+    q = env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]
+    assert q["aviso_plazo"] is True and q["plazo_vencido"] is False
+    assert q["dias_abierta"] == 20
+    env.t += 10 * 86400
+    q = env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]
+    assert q["plazo_vencido"] is True and q["dias_abierta"] == 30
+
+    r = env.c.post(f"/api/derechos/{solicitud['solicitud']}/resolver", headers=dueno, json={})
+    assert r.status_code == 200
+    with env.db() as db:
+        assert db.get(Usuario, 2).consent_wa is False
+        historial = db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2)
+                               .order_by(Consentimiento.id)).all()
+        assert historial[-1].canal == "whatsapp" and historial[-1].otorgado is False
+    assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
+
+
+def test_dueno_puede_rechazar_supresion_y_oposicion_con_motivo_visible(env):
+    dueno = env.usuario("dueno")
+    for tipo in ("supresion", "oposicion"):
+        solicitud = env.c.post("/api/derechos", json={"tipo": tipo}, headers=env.usuario()).json()
+        ruta = f"/api/derechos/{solicitud['solicitud']}/rechazar"
+        assert env.c.post(ruta, headers=dueno, json={"motivo": "   "}).status_code == 422
+        rechazo = env.c.post(ruta, headers=dueno, json={"motivo": "No corresponde en este caso"})
+        assert rechazo.status_code == 200 and rechazo.json()["estado"] == "rechazada"
+        solicitante = env.c.get("/api/derechos", headers=env.usuario()).json()[0]
+        assert solicitante["estado"] == "rechazada"
+        assert solicitante["motivo_rechazo"] == "No corresponde en este caso"
+        assert env.c.post(ruta, headers=dueno, json={"motivo": "Segundo intento"}).status_code == 409
+
+    rectificacion = env.c.post("/api/derechos", json={"tipo": "rectificacion"},
+                               headers=env.usuario()).json()["solicitud"]
+    assert env.c.post(f"/api/derechos/{rectificacion}/rechazar", headers=dueno,
+                      json={"motivo": "No corresponde"}).status_code == 409
+    assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
 def test_cada_cambio_de_consentimiento_queda_en_el_historial(env):

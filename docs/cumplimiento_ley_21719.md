@@ -70,11 +70,11 @@ Dos diferencias con el texto del E1 que hay que declarar en el informe:
 | Derecho | Estado |
 |---|---|
 | Acceso | Implementado y respondido al instante: nombre, rol, contacto, membresías en todos los locales, consentimientos y solicitudes |
-| Rectificación | Se registra la solicitud. No hay pantalla para que el dueño corrija nombre o correo (brecha B1) |
-| Supresión | Se registra la solicitud. Se ejecuta cuando el dueño quita el acceso: a los 30 días la persona queda seudonimizada automáticamente. No hay un vínculo entre la solicitud y su ejecución (brecha B1) |
-| Oposición | Se registra la solicitud. Para WhatsApp equivale a retirar el consentimiento, que sí está implementado |
+| Rectificación | El dueño puede corregir nombre y correo desde las solicitudes del local; ambos campos pertenecen al perfil global de la persona |
+| Supresión | El dueño puede revocar el acceso al local que recibió la solicitud o rechazarla con motivo. La cuenta se seudonimiza según el plazo de baja existente cuando ya no mantiene acceso a ningún local |
+| Oposición | El dueño puede retirar el consentimiento global de WhatsApp de la cuenta o rechazar la solicitud con motivo; el cambio queda en el historial de consentimientos |
 | Portabilidad y bloqueo | No implementados (brecha B2) |
-| Plazo de 30 días corridos | No hay aviso al dueño de solicitudes por vencer (brecha B1) |
+| Plazo de 30 días corridos | La bandeja del dueño muestra aviso desde el día 20 y marca el vencimiento |
 
 ### Seudonimización tras la baja
 
@@ -93,7 +93,7 @@ Quien sigue con acceso en otro local no se seudonimiza.
 
 | N | Brecha | Qué haría falta | Peso |
 |---|---|---|---|
-| B1 | Rectificación, supresión y oposición se registran pero el dueño no tiene dónde resolverlas, ni aviso de plazo | Pantalla del dueño con las solicitudes del local, acción para resolverlas y aviso a los 20 días | M |
+| B1 | Solicitudes antiguas sin local asociado no se pueden asignar automáticamente si la persona tenía más de una membresía | El dueño gestiona las solicitudes vinculadas al local; la bandeja muestra aviso desde el día 20 y el plazo de 30 días | M |
 | B2 | Faltan portabilidad y bloqueo, que el E1 lista | Portabilidad: exportar en JSON lo mismo que el acceso. Bloqueo: suspender la membresía sin borrar | S |
 | B3 | Aviso de privacidad al primer inicio de sesión (Art. 14 ter), comprometido en el E1 | Texto breve, versión aceptada guardada con fecha | S |
 | B4 | Procedimiento ante una vulneración (aviso al dueño en 24h o menos, Art. 14 sexies) | Procedimiento escrito en el plan de continuidad. No necesita código | S |
@@ -106,6 +106,10 @@ Quien sigue con acceso en otro local no se seudonimiza.
 
 ## 6. Cambios hechos en esta entrega
 
+- La bandeja del dueño muestra las solicitudes pendientes del local, permite resolver rectificación, supresión y oposición, y registra responsable y fecha en la bitácora. La rectificación modifica el perfil global; la supresión quita solo la membresía de ese local; la oposición retira el consentimiento global de WhatsApp de la cuenta.
+- El dueño puede rechazar solicitudes de supresión u oposición indicando un motivo obligatorio; el estado y motivo quedan visibles para quien la solicitó y el rechazo se registra en la bitácora.
+- La migración 0004 vincula las solicitudes anteriores al local cuando la persona tenía una sola membresía. Las solicitudes históricas de personas con más de una membresía quedan sin local asignado porque el sistema anterior no guardaba ese dato.
+- La migración 0005 agrega el campo para conservar el motivo del rechazo.
 - Entidad Membresía (Usuario N:1 Local con rol y turno), como en el modelo de datos de E1 y E2, con migración que traspasa los datos existentes.
 - Migraciones con Alembic (`docs/migraciones.md`), que reemplazan el `migrar()` de D5.
 - Alta y baja de personas desde el panel del dueño, con cierre de sesiones y registro en la bitácora.
