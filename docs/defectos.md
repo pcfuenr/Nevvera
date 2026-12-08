@@ -28,7 +28,7 @@ Severidad: alta si impide avisar o pierde un requisito, media si da un resultado
 
 | N | Pendiente | Estado |
 |---|---|---|
-| A1 | El firmware no está compilado ni probado en un ESP32 real. Ya valida el certificado del servidor (b7b6c29). 19/11: compilado (arduino-cli, núcleo esp32 4.0.0) y grabado en un ESP32 DevKit, arranca y cicla cada 30 s. Falta probarlo con el sensor conectado y enviando al servidor; por ahora con DHT11 de prototipo, no con el DS18B20 del SRS. | Abierto |
+| A1 | El firmware no está compilado ni probado en un ESP32 real. Ya valida el certificado del servidor (b7b6c29). 19/11: compilado (arduino-cli, núcleo esp32 4.0.0) y grabado en un ESP32 DevKit, arranca y cicla cada 30 s. 8/12: probado con un DHT11 contra el Docker local por HTTPS: lecturas cada 30 s, alarma local y alerta de excursión a los 15 min, y un corte de 3 min del servidor sin perder lecturas. Falta probar con el DS18B20 del SRS, con un corte de WiFi y con cortes largos (1, 4 y 24 h). | Parcial |
 | A2 | Canales probados solo contra servidores locales que imitan a Gmail y a Meta. WhatsApp Business exige verificar la empresa y aprobar una plantilla. | Abierto |
 | A3 | Faltan respaldos cifrados y cifrado de disco. El certificado HTTPS de Caddy es de desarrollo. | Parcial: respaldos cifrados AES-256-GCM con restauración probada en SQLite y PostgreSQL (`docs/respaldos.md`). Falta la copia fuera del servidor, el cifrado del disco del VPS y el certificado real. |
 | A4 | El repositorio no tenía integración continua. | Cerrado: el CI corre en cada push desde e86995a |
