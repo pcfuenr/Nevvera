@@ -41,14 +41,29 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0003"
+    assert revision(motor) == "0005"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0003" and diferencias(motor) == []
+    assert revision(motor) == "0005" and diferencias(motor) == []
+
+
+def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
+    base_0001_con_un_local(motor)
+    migrar(motor, "0003")
+    with motor.begin() as c:
+        c.execute(text("INSERT INTO solicitud_derecho (id, usuario_id, tipo, ts, estado) VALUES "
+                       "(1, 1, 'rectificacion', 50, 'recibida'), "
+                       "(2, 2, 'supresion', 100, 'recibida'), (3, 2, 'oposicion', 200, 'recibida')"))
+        c.execute(text("INSERT INTO local (id, nombre) VALUES (2, 'Segundo local')"))
+        c.execute(text("INSERT INTO membresia (usuario_id, local_id, rol, activa, desde) VALUES (2, 2, 'lectura', true, 100)"))
+    migrar(motor)
+    with motor.connect() as c:
+        filas = c.execute(text("SELECT id, local_id FROM solicitud_derecho ORDER BY id")).all()
+    assert [tuple(f) for f in filas] == [(1, 1), (2, None), (3, None)]
 
 
 def base_0001_con_un_local(engine):
