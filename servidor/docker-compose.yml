@@ -34,6 +34,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_datos:/data
+    environment:
+      NEVVERA_IP_LAN: ${NEVVERA_IP_LAN:-127.0.0.1}   # IP del PC para probar un nodo ESP32 real, ver Caddyfile
     ports:
       - "8443:443"
   respaldo:                     # respaldo cifrado diario. Se activa con: docker compose --profile respaldo up -d

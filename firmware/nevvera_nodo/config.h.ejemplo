@@ -1,14 +1,18 @@
 // Copiar a config.h y completar. NO subir config.h a ningún repositorio: lleva claves.
 #pragma once
-#define WIFI_SSID      "nombre-de-la-red"
+#define WIFI_SSID      "nombre-de-la-red"     // la ESP32 solo usa redes de 2,4 GHz
 #define WIFI_CLAVE     "clave-de-la-red"
 #define SERVIDOR_URL   "https://nevvera.ejemplo.cl/api/lecturas"
 // Pegue el certificado PEM de la CA que firma su servidor; no desactive su validación.
+// Con Let's Encrypt es ISRG Root X1 (https://letsencrypt.org/certs/isrgrootx1.pem). Se pueden poner varias seguidas.
 #define SERVIDOR_CA_PEM "-----BEGIN CERTIFICATE-----\n" \
     "REEMPLAZAR_POR_LA_CA_DEL_SERVIDOR\n" \
     "-----END CERTIFICATE-----\n"
 #define TOKEN_NODO     "token-unico-de-este-nodo"
-#define PIN_SONDA      4      // DS18B20 con resistencia de 4,7k entre datos y 3,3V
+// Sensor: DS18B20 por omisión (el del SRS). Descomentar para el DHT11 de prototipo: mide de 0 a 50 °C con ±2 °C,
+// no sirve para congeladores.
+// #define USAR_DHT11
+#define PIN_SONDA      4      // DS18B20: resistencia de 4,7k entre datos y 3,3V. DHT11 suelto: 10k (el módulo ya la trae)
 #define PIN_BUZZER     26
 #define PIN_LED        2
 #define LIMITE_CENTI   500    // 5,00°C, debe coincidir con la regla del equipo

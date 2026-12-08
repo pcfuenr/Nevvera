@@ -1,11 +1,17 @@
 # Proxy HTTPS delante de la aplicación. "tls internal" crea un certificado de una autoridad local de Caddy, solo para
 # desarrollo (el navegador avisará que no es de confianza). En un servidor con dominio propio, cambiar localhost por el
 # dominio y quitar "tls internal": Caddy obtiene y renueva un certificado real de Let's Encrypt.
+#
+# Para probar un nodo ESP32 real contra el PC, levantar con la IP del PC en la red local:
+#   NEVVERA_IP_LAN=192.168.1.20 docker compose up      (PowerShell: $env:NEVVERA_IP_LAN="192.168.1.20")
+# Caddy emite entonces también un certificado para esa IP. La ESP32 no manda SNI al conectarse a una IP, por eso
+# default_sni. La CA que va en SERVIDOR_CA_PEM del nodo es /data/caddy/pki/authorities/local/root.crt del contenedor.
 {
 	auto_https disable_redirects
+	default_sni {$NEVVERA_IP_LAN:127.0.0.1}
 }
 
-localhost:443 {
+localhost:443, {$NEVVERA_IP_LAN:127.0.0.1}:443 {
 	tls internal
 	reverse_proxy app:8000 {
 		flush_interval -1
