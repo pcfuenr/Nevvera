@@ -13,7 +13,9 @@ async function personasHtml() {
   const solicitud = q => {
     const aviso = q.plazo_vencido ? '<p class="mut">Plazo de 30 días vencido; requiere atención.</p>'
       : q.aviso_plazo ? '<p class="mut">Aviso: quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
-    const accion = q.tipo === 'rectificacion'
+    const sinDatos = q.tipo === 'rectificacion' && q.seudonimizada;
+    const accion = sinDatos ? '<p class="mut">Los datos de esta persona ya se borraron tras su baja, así que no se pueden corregir. Rechace la solicitud para cerrarla.</p>'
+      : q.tipo === 'rectificacion'
       ? '<label class="mut" for="derecho-nombre-' + q.id + '">Nombre corregido</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.nombre) + '">' +
         '<label class="mut" for="derecho-correo-' + q.id + '">Correo corregido (vacío para quitarlo)</label><input class="campo" id="derecho-correo-' + q.id + '" type="email" maxlength="120" value="' + esc(q.correo || '') + '">' +
         '<button class="btn sm" onclick="resolverDerecho(' + q.id + ',\'rectificacion\')">Guardar rectificación</button>'
@@ -22,7 +24,7 @@ async function personasHtml() {
           '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'supresion\')">Revocar acceso y resolver</button>'
         : '<p class="mut">Se retirará el consentimiento para avisos de WhatsApp en todos los locales de esta cuenta.</p>' +
           '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y resolver</button>';
-    const rechazo = q.tipo === 'supresion' || q.tipo === 'oposicion'
+    const rechazo = sinDatos || q.tipo === 'supresion' || q.tipo === 'oposicion'
       ? '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar solicitud</button>' : '';
     return '<div class="card"><div class="row"><b>' + esc(({rectificacion:'Rectificación',supresion:'Supresión',oposicion:'Oposición'})[q.tipo] || q.tipo) +
       '</b><span class="mut">' + fecha(q.ts) + '</span></div><p class="mut">Persona: ' + esc(q.nombre) + ' · ' +

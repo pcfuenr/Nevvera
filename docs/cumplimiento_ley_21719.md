@@ -70,7 +70,7 @@ Dos diferencias con el texto del E1 que hay que declarar en el informe:
 | Derecho | Estado |
 |---|---|
 | Acceso | Implementado y respondido al instante: nombre, rol, contacto, membresías en todos los locales, consentimientos y solicitudes |
-| Rectificación | El dueño puede corregir nombre y correo desde las solicitudes del local; ambos campos pertenecen al perfil global de la persona |
+| Rectificación | El dueño puede corregir nombre y correo desde las solicitudes del local; ambos campos pertenecen al perfil global de la persona. Si la persona ya fue seudonimizada no se corrige nada y la solicitud se cierra con un rechazo (D16) |
 | Supresión | El dueño puede revocar el acceso al local que recibió la solicitud o rechazarla con motivo. La cuenta se seudonimiza según el plazo de baja existente cuando ya no mantiene acceso a ningún local |
 | Oposición | El dueño puede retirar el consentimiento global de WhatsApp de la cuenta o rechazar la solicitud con motivo; el cambio queda en el historial de consentimientos |
 | Portabilidad y bloqueo | No implementados (brecha B2) |

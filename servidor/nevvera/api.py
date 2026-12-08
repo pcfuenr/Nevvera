@@ -555,6 +555,7 @@ def crear_app(cfg=None, reloj=time.time):
                     "usuario_id": persona.id, "nombre": persona.nombre, "correo": persona.correo,
                     "membresia_id": membresia.id if membresia else None,
                     "activa": membresia.activa if membresia else False,
+                    "seudonimizada": persona.seudonimizado_ts is not None,
                     "vence_ts": vence_ts, "dias_abierta": dias_abierta,
                     "aviso_plazo": dias_abierta >= 20, "plazo_vencido": ahora >= vence_ts,
                 })
@@ -590,6 +591,8 @@ def crear_app(cfg=None, reloj=time.time):
             persona = db.get(Usuario, solicitud.usuario_id)
             membresia = servicio.membresia_en(db, persona.id, u.local_id, solo_activa=False)
             if solicitud.tipo == "rectificacion":
+                if persona.seudonimizado_ts is not None:       # sus datos ya se borraron: no se vuelven a guardar (D16)
+                    raise HTTPException(409, "Los datos de esta persona ya se borraron tras su baja. Rechace la solicitud")
                 nombre = (datos.nombre or "").strip()
                 if not nombre:
                     raise HTTPException(422, "Indique el nombre corregido")
@@ -633,7 +636,8 @@ def crear_app(cfg=None, reloj=time.time):
                 raise HTTPException(404, "Solicitud no encontrada")
             if solicitud.estado != "recibida":
                 raise HTTPException(409, "La solicitud ya fue atendida")
-            if solicitud.tipo not in ("supresion", "oposicion"):
+            seudonimizada = db.get(Usuario, solicitud.usuario_id).seudonimizado_ts is not None
+            if solicitud.tipo not in ("supresion", "oposicion") and not (solicitud.tipo == "rectificacion" and seudonimizada):
                 raise HTTPException(409, "Solo se pueden rechazar solicitudes de supresión u oposición")
 
             solicitud.estado = "rechazada"

@@ -124,6 +124,32 @@ def test_dueno_puede_rechazar_supresion_y_oposicion_con_motivo_visible(env):
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
+def test_rectificar_no_devuelve_los_datos_de_una_persona_seudonimizada(env):
+    """D16: resolver una rectificación antigua volvía a guardar el nombre y el correo ya borrados."""
+    solicitud = env.c.post("/api/derechos", json={"tipo": "rectificacion"}, headers=env.usuario()).json()["solicitud"]
+    dueno = env.usuario("dueno")
+    pendiente = env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]
+    assert pendiente["seudonimizada"] is False
+    assert env.c.post(f"/api/miembros/{pendiente['membresia_id']}/revocar", headers=dueno).status_code == 200
+    env.t += (env.cfg.baja_dias + 1) * 86400
+    with env.db() as db:
+        servicio.retencion(db, env.cfg, env.t)
+        db.commit()
+
+    assert env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]["seudonimizada"] is True
+    r = env.c.post(f"/api/derechos/{solicitud}/resolver", headers=dueno,
+                   json={"nombre": "Javiera Soto", "correo": "javiera@ejemplo.cl"})
+    assert r.status_code == 409
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert (persona.nombre, persona.correo) == ("Persona retirada N.º 2", None)
+    # La solicitud se puede cerrar con un rechazo, para que no quede pendiente para siempre
+    assert env.c.post(f"/api/derechos/{solicitud}/rechazar", headers=dueno,
+                      json={"motivo": "Datos ya borrados"}).status_code == 200
+    assert env.c.get("/api/derechos/pendientes", headers=dueno).json() == []
+    assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
+
+
 def test_cada_cambio_de_consentimiento_queda_en_el_historial(env):
     h = env.usuario()
     env.c.post("/api/consentimiento", json={"whatsapp": False}, headers=h)
