@@ -183,3 +183,55 @@ def test_canales_por_lista_sin_exigir_los_demas(monkeypatch):
     assert set(crear_canales(Config(canales="whatsapp, sms"))) == {"whatsapp", "sms"}
     with pytest.raises(ValueError, match="wsp"):
         crear_canales(Config(canales="whatsapp,wsp"))
+
+
+# Rotación del archivo de avisos del modo simulado (brecha B8)
+
+def lineas(ruta):
+    with open(ruta, encoding="utf-8") as f:
+        return [json.loads(l) for l in f]
+
+
+def test_outbox_rota_por_tamano_y_conserva_solo_los_ultimos(tmp_path):
+    from nevvera.canales import CanalArchivo
+    ruta = str(tmp_path / "outbox.jsonl")
+    canal = CanalArchivo("correo", ruta, max_bytes=300, conservar=2, dias=15)
+    for i in range(40):
+        canal.enviar("persona@ejemplo.cl", f"Aviso {i}", T0 + i)
+    rotados = canal.rotados()
+    assert len(rotados) == 2 and all(r[0] >= T0 for r in rotados)
+    actual = lineas(ruta)
+    assert actual[-1]["texto"] == "Aviso 39" and actual[0]["texto"] != "Aviso 0"
+    assert all(len(open(r[1], "rb").read()) <= 300 + 100 for r in rotados)
+    vistos = [l["texto"] for r in reversed(rotados) for l in lineas(r[1])] + [l["texto"] for l in actual]
+    assert vistos == [f"Aviso {i}" for i in range(40 - len(vistos), 40)]      # sin perder ni repetir los recientes
+
+
+def test_outbox_rota_y_borra_por_antiguedad(tmp_path):
+    from nevvera.canales import CanalArchivo
+    ruta = str(tmp_path / "outbox.jsonl")
+    canal = CanalArchivo("whatsapp", ruta, conservar=3, dias=15)
+    canal.enviar("+56900000001", "Aviso viejo", T0)
+    canal.enviar("+56900000001", "Aviso del día", T0 + 3600)
+    assert canal.rotados() == []
+    canal.enviar("+56900000001", "Aviso 16 días después", T0 + 16 * 86400)
+    assert [l["texto"] for l in lineas(ruta)] == ["Aviso 16 días después"]
+    assert [l["texto"] for l in lineas(canal.rotados()[0][1])] == ["Aviso viejo", "Aviso del día"]
+    canal.enviar("+56900000001", "Aviso 32 días después", T0 + 32 * 86400)
+    # El rotado a los 16 días tiene más de 15 días: se borró. Ningún aviso dura más de 30 días.
+    textos = [l["texto"] for r in canal.rotados() for l in lineas(r[1])] + [l["texto"] for l in lineas(ruta)]
+    assert textos == ["Aviso 16 días después", "Aviso 32 días después"]
+    otro = tmp_path / "outbox.jsonl.copia"            # archivos que no son rotados no se tocan
+    otro.write_text("x")
+    canal.enviar("+56900000001", "Otro", T0 + 33 * 86400)
+    assert otro.exists()
+
+
+def test_outbox_usa_la_configuracion(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEVVERA_OUTBOX_MAX_MB", "2")
+    monkeypatch.setenv("NEVVERA_OUTBOX_CONSERVAR", "1")
+    monkeypatch.setenv("NEVVERA_OUTBOX_DIAS", "7")
+    cfg = Config.desde_entorno()
+    cfg.outbox = str(tmp_path / "o.jsonl")
+    canal = crear_canales(cfg)["correo"]
+    assert (canal.max_bytes, canal.conservar, canal.dias) == (2 * 1024 * 1024, 1, 7)

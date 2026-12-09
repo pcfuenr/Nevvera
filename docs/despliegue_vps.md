@@ -109,7 +109,7 @@ Los avisos siguen en modo simulado. Para mandar WhatsApp y correo reales hay que
 - Actualizar a una versión nueva: automático con cada push a `main` (sección 6). A mano: `git pull && nv up -d --build`. Las migraciones se aplican solas. Antes, un respaldo manual: `nv exec respaldo python3 /app/respaldo.py crear`.
 - Respaldos: un archivo diario en el volumen `respaldos`. Falta copiarlos fuera del VPS (A3, ver `docs/respaldos.md`).
 - Dueño que perdió el celular con el autenticador: después de confirmar en persona que es el dueño, `nv exec app python -m nevvera.recuperar listar` para ver su número de persona y `nv exec app python -m nevvera.recuperar dueno N`. Anula su verificación en dos pasos, cierra sus sesiones e imprime UNA vez una clave nueva (la anterior deja de servir). Queda registrado en la bitácora del local y al entrar debe activar otra vez la verificación.
-- Registros: `nv logs app`, y los accesos HTTPS en `/data/acceso.log` dentro del contenedor `proxy`, que se borran a los 30 días.
+- Registros: `nv logs app`, y los accesos HTTPS en `/data/acceso.log` dentro del contenedor `proxy`, que se borran a los 30 días. La aplicación no registra accesos ni IP, y los registros de cada contenedor se cortan en 3 archivos de 10 MB. Los cambios de `logging` en `docker-compose.yml` se aplican al recrear los contenedores (`nv up -d`).
 - El certificado se renueva solo. Let's Encrypt avisa al correo de `NEVVERA_CORREO_ACME` si algo falla.
 
 ## 6. Despliegue automático desde GitHub
