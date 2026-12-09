@@ -80,6 +80,8 @@ class Usuario(Base):
     totp_ultimo: Mapped[int] = mapped_column(BigInteger, nullable=True)
     auth_fallos: Mapped[int] = mapped_column(Integer, nullable=True)
     auth_bloqueo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_aceptada_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_version: Mapped[str] = mapped_column(String(20), nullable=True)
     seudonimizado_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)   # baja cumplida: ya no identifica a nadie
 
 
