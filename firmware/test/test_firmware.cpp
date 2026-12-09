@@ -6,6 +6,7 @@
 #include "../nevvera_nodo/lectura_sensor.h"
 #include "../nevvera_nodo/ciclo.h"
 #include "../nevvera_nodo/envio.h"
+#include "../nevvera_nodo/regla_remota.h"
 
 static Lectura lect(uint32_t ts, int16_t c) { return Lectura{ts / 30, ts, c}; }
 
@@ -275,6 +276,45 @@ static void test_si_se_corta_la_luz_el_buffer_en_ram_se_pierde() {
   delete b;
 }
 
+static void test_lee_la_regla_que_manda_el_servidor() {
+  int16_t lim = 0;
+  uint32_t tol = 0;
+  assert(leer_regla("{\"aceptadas\":1,\"duplicadas\":0,\"alertas_nuevas\":[],"
+                    "\"regla\":{\"limite_c\":30.0,\"tolerancia_min\":1}}", &lim, &tol));
+  assert(lim == 3000 && tol == 60);
+  assert(leer_regla("{\"regla\": {\"limite_c\": -18.5, \"tolerancia_min\": 15}}", &lim, &tol));
+  assert(lim == -1850 && tol == 900);
+  assert(leer_regla("{\"regla\":{\"limite_c\":4.996,\"tolerancia_min\":15}}", &lim, &tol) && lim == 500);
+}
+
+static void test_una_respuesta_sin_regla_o_mala_no_cambia_nada() {
+  int16_t lim = 500;
+  uint32_t tol = 900;
+  assert(!leer_regla("{\"aceptadas\":1,\"duplicadas\":0,\"alertas_nuevas\":[]}", &lim, &tol));   // servidor antiguo
+  assert(!leer_regla("", &lim, &tol) && !leer_regla(nullptr, &lim, &tol));
+  assert(!leer_regla("{\"regla\":{\"limite_c\":30.0,\"toler", &lim, &tol));                    // cuerpo cortado
+  assert(!leer_regla("{\"regla\":{\"limite_c\":null,\"tolerancia_min\":15}}", &lim, &tol));
+  assert(!leer_regla("{\"regla\":{\"limite_c\":80,\"tolerancia_min\":15}}", &lim, &tol));       // fuera de rango
+  assert(!leer_regla("{\"regla\":{\"limite_c\":5,\"tolerancia_min\":0}}", &lim, &tol));
+  assert(!leer_regla("{\"limite_c\":30,\"tolerancia_min\":1}", &lim, &tol));                    // sin "regla"
+  assert(lim == 500 && tol == 900);
+}
+
+static void test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta() {
+  AlarmaLocal a(500, 900);
+  uint32_t t = 0;
+  for (int i = 0; i < 4; i++, t += 30) assert(!a.actualizar(t, 740));   // 1 min 30 s sobre 5 °C
+  assert(a.configurar(500, 60));                                        // en el panel bajan la tolerancia a 1 min
+  assert(!a.configurar(500, 60));                                       // la misma regla no cuenta como cambio
+  assert(a.actualizar(t, 740));                                         // ya lleva más de 1 min: suena
+  assert(a.configurar(3000, 60));                                       // suben el límite a 30 °C
+  t += 30;
+  assert(!a.actualizar(t, 740));                                        // 7,4 °C ya no está sobre el límite
+  for (int i = 0; i < 2; i++) assert(!a.actualizar(t += 30, 3100));
+  assert(a.actualizar(t += 30, 3100));                                  // 1 min sobre 30 °C
+  assert(a.limite() == 3000 && a.tolerancia() == 60);
+}
+
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   test_24h_caben_en_2880();
@@ -299,6 +339,9 @@ int main() {
   test_cortes_de_wifi_de_1h_4h_y_24h_no_pierden_lecturas();
   test_un_corte_de_25h_pierde_solo_lo_que_no_cabe();
   test_si_se_corta_la_luz_el_buffer_en_ram_se_pierde();
-  printf("22 pruebas del firmware OK\n");
+  test_lee_la_regla_que_manda_el_servidor();
+  test_una_respuesta_sin_regla_o_mala_no_cambia_nada();
+  test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta();
+  printf("25 pruebas del firmware OK\n");
   return 0;
 }

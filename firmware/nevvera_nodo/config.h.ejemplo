@@ -15,5 +15,5 @@
 #define PIN_SONDA      4      // DS18B20: resistencia de 4,7k entre datos y 3,3V. DHT11 suelto: 10k (el módulo ya la trae)
 #define PIN_BUZZER     26
 #define PIN_LED        2
-#define LIMITE_CENTI   500    // 5,00°C, debe coincidir con la regla del equipo
-#define TOLERANCIA_S   900    // 15min
+#define LIMITE_CENTI   500    // 5,00°C. Valor inicial: al primer envío la placa toma la regla del panel
+#define TOLERANCIA_S   900    // 15min, también se reemplaza por la del panel

@@ -14,6 +14,7 @@
 #include "lectura_sensor.h"
 #include "ciclo.h"
 #include "envio.h"
+#include "regla_remota.h"
 #ifndef SERVIDOR_CA_PEM
 #error "Configure SERVIDOR_CA_PEM con la CA del servidor HTTPS en config.h"
 #endif
@@ -58,6 +59,14 @@ void conectar() {
   else Serial.println("WiFi: sin conexion, se reintenta en el proximo ciclo");
 }
 
+// Si el servidor manda la regla del equipo y cambió en el panel, la alarma local pasa a usarla.
+void aplicar_regla(const char* respuesta) {
+  int16_t limite;
+  uint32_t tolerancia;
+  if (leer_regla(respuesta, &limite, &tolerancia) && alarma.configurar(limite, tolerancia))
+    Serial.printf("Regla del panel: limite %.2f C, tolerancia %u min\n", limite / 100.0, (unsigned)(tolerancia / 60));
+}
+
 // Hace el POST de un lote y devuelve el código HTTP (negativo si no hubo conexión).
 int enviar_lote(const Lectura* l, size_t n) {
   String json = "{\"lecturas\":[";
@@ -75,8 +84,10 @@ int enviar_lote(const Lectura* l, size_t n) {
   http.addHeader("Content-Type", "application/json");
   http.addHeader("Authorization", String("Bearer ") + TOKEN_NODO);
   int codigo = http.POST(json);
+  String respuesta = codigo == 200 ? http.getString() : String();
   http.end();
   Serial.printf("Envio: %u lecturas, respuesta %d\n", (unsigned)n, codigo);
+  if (codigo == 200) aplicar_regla(respuesta.c_str());
   return codigo;
 }
 
