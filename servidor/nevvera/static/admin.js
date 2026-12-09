@@ -112,7 +112,7 @@ function accionesEquipo(q) {
 }
 async function cambiarEquipo(id, accion) {
   const q = eqDe(id);
-  if (!q) return;
+  if (!q) { render(); toast('Ese equipo ya no está en el local'); return; }
   if (accion === 'pausar' && !confirm('¿Pausar ' + q.nombre + '? No recibirá avisos de este equipo hasta reanudarlo y se cerrarán sus alertas abiertas.')) return;
   if (accion === 'eliminar' && !confirm('¿Eliminar ' + q.nombre + '? Su nodo dejará de funcionar y no se puede deshacer. El historial se conserva en los reportes.')) return;
   try {

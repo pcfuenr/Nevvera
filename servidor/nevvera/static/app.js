@@ -54,13 +54,18 @@ const TABS = ['inicio', 'alertas', 'historial', 'local'];
 let cuentaAbierta = false;
 function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
 
-let actualizando = false;
-async function refrescar() {
-  if (actualizando || S.yo?.requiere_dos_pasos) return;
-  actualizando = true;
+// Después de un cambio hay que pedir el estado de nuevo: si ya había una actualización en curso, trae datos viejos,
+// así que se espera y se repite. La periódica simplemente se salta.
+let actualizando = null;
+async function refrescar(periodica) {
+  if (periodica && actualizando) return;
+  while (actualizando) await actualizando;
+  if (S.yo?.requiere_dos_pasos) return;
+  let listo;
+  actualizando = new Promise(r => { listo = r; });
   try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
   catch (e) { S.conectado = false; if (S.yo && ['inicio', 'equipo'].includes(S.view)) render(true); return; }
-  finally { actualizando = false; pintarConexion(); }
+  finally { actualizando = null; listo(); pintarConexion(); }
   if (S.view === 'inicio' || S.view === 'equipo' || S.view === 'alertas') render(true);
   else pintarNav();
 }
@@ -72,7 +77,7 @@ function pintarConexion() {
     (S.tras ? ' Mostrando los últimos datos recibidos a las ' + hhmm(S.tras / 1000) + '. Reintentando…' : ' Reintentando…');
 }
 window.addEventListener('offline', pintarConexion);
-window.addEventListener('online', () => { if (S.yo) refrescar(); });
+window.addEventListener('online', () => { if (S.yo) refrescar(true); });
 
 // Estado de un equipo, tal como se muestra
 function pillEq(q) {
@@ -481,7 +486,7 @@ function tic() {
 setInterval(tic, 1000);
 setInterval(() => {
   if (!S.yo) return;
-  refrescar();
+  refrescar(true);
   if (S.view === 'alerta') cargarAlerta();
   if (S.view === 'equipo') cargarEq();
 }, 5000);
