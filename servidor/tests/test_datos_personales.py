@@ -27,6 +27,33 @@ def test_derecho_de_acceso_entrega_los_datos_y_los_demas_quedan_registrados(env)
     assert env.c.get("/api/bitacora/verificar", headers=h).json()["integra"]
 
 
+def test_ver_mis_datos_no_crea_solicitudes_ni_registros(env):
+    h = env.usuario()
+    with env.db() as db:
+        eventos = db.scalar(select(Evento.n).order_by(Evento.n.desc()))
+    for _ in range(3):
+        r = env.c.get("/api/mis-datos", headers=h)
+        assert r.status_code == 200
+    d = r.json()
+    assert d["rol"] == "Encargado" and d["nombre"] == "Javiera Soto" and d["consentimientos"][0]["otorgado"] is True
+    assert d["solicitudes"] == []
+    with env.db() as db:
+        assert db.scalars(select(SolicitudDerecho)).all() == []
+        assert db.scalar(select(Evento.n).order_by(Evento.n.desc())) == eventos
+    # Entrega lo mismo que la solicitud formal de acceso, que sí queda registrada
+    formal = env.c.post("/api/derechos", json={"tipo": "acceso"}, headers=h).json()
+    assert env.c.get("/api/mis-datos", headers=h).json() == formal["datos"]
+    with env.db() as db:
+        assert db.scalar(select(Evento.n).order_by(Evento.n.desc())) == eventos + 1
+
+
+def test_ver_mis_datos_exige_sesion_y_muestra_solo_lo_propio(env):
+    assert env.c.get("/api/mis-datos").status_code == 401
+    assert env.c.get("/api/mis-datos", headers={"x-api-key": "inventada"}).status_code == 401
+    assert env.c.get("/api/mis-datos", headers=env.usuario("encargado2")).json()["nombre"] == "Camila Rojas"
+    assert env.c.get("/api/mis-datos", headers=env.usuario("lectura")).json()["rol"] == "Lectura"
+
+
 def test_derechos_exige_acceso_y_cada_persona_ve_solo_lo_suyo(env):
     assert env.c.post("/api/derechos", json={"tipo": "acceso"}).status_code == 401
     env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario())

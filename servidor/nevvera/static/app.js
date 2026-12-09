@@ -403,38 +403,47 @@ async function guardarTol() {
   catch (e) { toast(e.message); }
 }
 const DERECHOS = {acceso: 'Acceso', rectificacion: 'Rectificación', supresion: 'Supresión', oposicion: 'Oposición'};
-let accesoEnCurso = false;
+let consultandoDatos = false;
 function solicitudesUnicas(items) {
   const tipos = new Set();
   return [...items].sort((a, b) => b.id - a.id).filter(q => {
-    if (q.tipo === 'acceso' || tipos.has(q.tipo)) return false;
+    if (tipos.has(q.tipo)) return false;
     tipos.add(q.tipo);
     return true;
   });
 }
 function misDatosHtml() {
   const d = S.misDatos;
-  const solicitudes = S.solicitudes.filter(q => q.tipo !== 'acceso');
-  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp en todos sus locales.</p>';
+  const solicitudes = S.solicitudes;
+  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp en todos sus locales.</p>';
   if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
     blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
   h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + esc(q.estado) + ')' +
     (q.estado === 'rechazada' && q.motivo_rechazo ? ': ' + esc(q.motivo_rechazo) : '')).join(', ') + '.' : 'Sin solicitudes registradas.');
   return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
-    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">' + (t === 'acceso' ? (d ? 'Ocultar mis datos' : 'Ver mis datos') : 'Pedir ' + DERECHOS[t].toLowerCase()) + '</button>').join('') + '</div></div>';
+    '<button class="btn sm sec" onclick="verMisDatos()">' + (d ? 'Ocultar mis datos' : 'Ver mis datos') + '</button>' +
+    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">Pedir ' + DERECHOS[t].toLowerCase() + '</button>').join('') + '</div></div>';
+}
+// Ver los datos es una consulta de solo lectura. "Pedir acceso" es la solicitud formal y queda en la bitácora.
+async function verMisDatos() {
+  if (S.misDatos) { S.misDatos = null; render(); return; }   // al volver a abrir se consultan de nuevo
+  if (consultandoDatos) { toast('Ya estamos consultando tus datos'); return; }
+  consultandoDatos = true;
+  try {
+    S.misDatos = await api('/mis-datos');
+    S.solicitudes = solicitudesUnicas(S.misDatos.solicitudes);
+    render();
+  } catch (e) { toast(e.message); }
+  finally { consultandoDatos = false; }
 }
 async function pedirDerecho(tipo) {
-  if (tipo === 'acceso' && S.misDatos) { S.misDatos = null; render(); return; }   // al volver a abrir se consultan de nuevo
-  if (tipo === 'acceso' && accesoEnCurso) { toast('Ya estamos consultando tus datos'); return; }
-  if (tipo === 'acceso') accesoEnCurso = true;
   try {
     const r = await api('/derechos', {method: 'POST', body: JSON.stringify({tipo})});
     if (r.datos) { S.misDatos = r.datos; S.solicitudes = solicitudesUnicas(r.datos.solicitudes); }
     else S.solicitudes = solicitudesUnicas([{id: r.solicitud, tipo: r.tipo, estado: r.estado}, ...S.solicitudes]);
-    toast(r.datos ? 'Estos son sus datos' : 'Solicitud de ' + DERECHOS[tipo].toLowerCase() + ' registrada');
+    toast('Solicitud de ' + DERECHOS[tipo].toLowerCase() + (r.datos ? ' registrada y atendida: estos son sus datos' : ' registrada'));
     render();
   } catch (e) { toast(e.message); }
-  finally { if (tipo === 'acceso') accesoEnCurso = false; }
 }
 async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
 
