@@ -5,6 +5,7 @@
 #include "../nevvera_nodo/alarma_local.h"
 #include "../nevvera_nodo/lectura_sensor.h"
 #include "../nevvera_nodo/ciclo.h"
+#include "../nevvera_nodo/envio.h"
 
 static Lectura lect(uint32_t ts, int16_t c) { return Lectura{ts / 30, ts, c}; }
 
@@ -137,6 +138,88 @@ static void test_ciclo_aguanta_la_vuelta_de_millis() {
   assert(toca_medir(marca + 30050, &marca, 30000) && marca == 0xFFFFFFFFu - 10000 + 30000);
 }
 
+// Servidor de mentira para las pruebas del envío: rechaza con `codigo_malo` todo lote que traiga una lectura con
+// ts >= `ts_malo` (como el 422 por hora adelantada) y guarda lo que acepta.
+struct ServidorFalso {
+  uint32_t ts_malo = 0xFFFFFFFFu;
+  int codigo_malo = 422, caido = 0;     // caido != 0: responde eso a todo
+  size_t aceptadas = 0, envios = 0;
+  uint32_t ultima_ts = 0;
+  int operator()(const Lectura* l, size_t n) {
+    envios++;
+    if (caido) return caido;
+    for (size_t i = 0; i < n; i++) if (l[i].ts >= ts_malo && l[i].ts < ts_malo + 30) return codigo_malo;
+    for (size_t i = 0; i < n; i++) assert(l[i].ts > ultima_ts || aceptadas == 0);   // en orden y sin repetir
+    ultima_ts = l[n - 1].ts;
+    aceptadas += n;
+    return 200;
+  }
+};
+
+static void test_clasifica_las_respuestas_del_servidor() {
+  assert(clasificar(200) == Respuesta::CONFIRMADO);
+  assert(clasificar(422) == Respuesta::RECHAZADO && clasificar(413) == Respuesta::RECHAZADO);
+  assert(clasificar(400) == Respuesta::RECHAZADO);
+  assert(clasificar(401) == Respuesta::REINTENTAR);         // token malo: no se bota nada, hay que corregir config.h
+  assert(clasificar(429) == Respuesta::REINTENTAR && clasificar(408) == Respuesta::REINTENTAR);
+  assert(clasificar(500) == Respuesta::REINTENTAR && clasificar(502) == Respuesta::REINTENTAR);
+  assert(clasificar(-1) == Respuesta::REINTENTAR);          // sin conexión (HTTPClient da negativos)
+}
+
+static void test_una_lectura_rechazada_no_traba_el_buffer() {
+  BufferCircular<2880> b;
+  static Lectura lote[500];
+  for (uint32_t i = 0; i < 500; i++) b.agregar(lect(1000000 + i * 30, 320));
+  ServidorFalso srv;
+  srv.ts_malo = 1000000 + 300 * 30;                         // la lectura 301 viene con la hora mala
+  EnvioPorLotes envio(500);
+  envio.enviar(b, lote, srv, 30);
+  assert(b.cantidad() == 0 && srv.aceptadas == 499);
+  assert(envio.rechazadas() == 1 && envio.ultima_rechazada().ts == srv.ts_malo);
+  assert(srv.envios <= 25);                                 // parte el lote a la mitad, no manda de a una
+}
+
+static void test_despues_de_aislar_la_mala_vuelve_al_lote_completo() {
+  BufferCircular<2880> b;
+  static Lectura lote[500];
+  for (uint32_t i = 0; i < 1500; i++) b.agregar(lect(2000000 + i * 30, 320));
+  ServidorFalso srv;
+  srv.ts_malo = 2000000;                                    // la primera es la mala
+  EnvioPorLotes envio(500);
+  envio.enviar(b, lote, srv, 30);
+  assert(b.cantidad() == 0 && srv.aceptadas == 1499 && envio.rechazadas() == 1);
+  assert(srv.envios <= 9 + 3 + 1);                          // 9 para aislarla, 3 lotes de 500 y uno chico
+}
+
+static void test_sin_red_o_con_error_del_servidor_no_se_bota_nada() {
+  int codigos[] = {-1, 401, 500, 503, 429};
+  for (int c : codigos) {
+    BufferCircular<2880> b;
+    static Lectura lote[500];
+    for (uint32_t i = 0; i < 100; i++) b.agregar(lect(3000000 + i * 30, 320));
+    ServidorFalso srv;
+    srv.caido = c;
+    EnvioPorLotes envio(500);
+    assert(envio.enviar(b, lote, srv, 12) == c);
+    assert(b.cantidad() == 100 && envio.rechazadas() == 0 && srv.envios == 1);   // un intento y espera al ciclo
+  }
+}
+
+static void test_el_envio_respeta_el_maximo_de_intentos_por_ciclo() {
+  BufferCircular<2880> b;
+  static Lectura lote[500];
+  for (uint32_t i = 0; i < 2880; i++) b.agregar(lect(4000000 + i * 30, 320));
+  ServidorFalso srv;
+  srv.codigo_malo = 413;
+  srv.ts_malo = 4000000 + 10 * 30;
+  EnvioPorLotes envio(500);
+  envio.enviar(b, lote, srv, 4);                            // no alcanza a aislarla en 4 intentos
+  assert(srv.envios == 4 && envio.rechazadas() == 0 && b.cantidad() > 0);
+  envio.enviar(b, lote, srv, 30);                           // sigue en el ciclo siguiente donde quedó
+  envio.enviar(b, lote, srv, 30);
+  assert(b.cantidad() == 0 && srv.aceptadas == 2879 && envio.rechazadas() == 1);
+}
+
 int main() {
   test_24h_caben_en_2880();
   test_lleno_pisa_la_mas_vieja_y_cuenta_perdidas();
@@ -152,6 +235,11 @@ int main() {
   test_envios_lentos_no_acumulan_atraso();
   test_un_atraso_grande_no_dispara_mediciones_seguidas();
   test_ciclo_aguanta_la_vuelta_de_millis();
-  printf("14 pruebas del firmware OK\n");
+  test_clasifica_las_respuestas_del_servidor();
+  test_una_lectura_rechazada_no_traba_el_buffer();
+  test_despues_de_aislar_la_mala_vuelve_al_lote_completo();
+  test_sin_red_o_con_error_del_servidor_no_se_bota_nada();
+  test_el_envio_respeta_el_maximo_de_intentos_por_ciclo();
+  printf("19 pruebas del firmware OK\n");
   return 0;
 }

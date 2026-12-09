@@ -13,6 +13,7 @@
 #include "alarma_local.h"
 #include "lectura_sensor.h"
 #include "ciclo.h"
+#include "envio.h"
 #ifndef SERVIDOR_CA_PEM
 #error "Configure SERVIDOR_CA_PEM con la CA del servidor HTTPS en config.h"
 #endif
@@ -43,7 +44,9 @@ static const size_t LOTE_MAX = 500;
 BufferCircular<2880> buffer;                             // 24h de respaldo
 AlarmaLocal alarma(LIMITE_CENTI, TOLERANCIA_S);
 static Lectura lote[LOTE_MAX];                           // fuera de la pila: son 6 KB y la de loop() tiene 8 KB
+EnvioPorLotes envio(LOTE_MAX);
 uint32_t ultima_medicion_ms = 0;
+bool suena = false;
 
 void conectar() {
   if (WiFi.status() == WL_CONNECTED) return;
@@ -55,38 +58,50 @@ void conectar() {
   else Serial.println("WiFi: sin conexion, se reintenta en el proximo ciclo");
 }
 
-// Envía un lote. Solo si el servidor responde 200 se sacan las lecturas del buffer.
+// Hace el POST de un lote y devuelve el código HTTP (negativo si no hubo conexión).
+int enviar_lote(const Lectura* l, size_t n) {
+  String json = "{\"lecturas\":[";
+  for (size_t i = 0; i < n; i++) {
+    if (i) json += ",";
+    json += "{\"seq\":" + String(l[i].seq) + ",\"ts\":" + String(l[i].ts) +
+            ",\"temp_c\":" + String(l[i].centi / 100.0, 2) + "}";
+  }
+  json += "]}";
+  WiFiClientSecure cliente;
+  cliente.setCACert(SERVIDOR_CA_PEM);
+  HTTPClient http;
+  http.setTimeout(10000);
+  http.begin(cliente, SERVIDOR_URL);
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("Authorization", String("Bearer ") + TOKEN_NODO);
+  int codigo = http.POST(json);
+  http.end();
+  Serial.printf("Envio: %u lecturas, respuesta %d\n", (unsigned)n, codigo);
+  return codigo;
+}
+
+// Envía lo pendiente (ver envio.h). Con 200 se saca del buffer; sin red, 401 o 5xx se reintenta en el próximo ciclo;
+// si el servidor rechaza una lectura (422 por la hora, por ejemplo) se descarta solo esa y queda en el log.
 void enviar_pendientes() {
   if (WiFi.status() != WL_CONNECTED) return;
-  while (buffer.cantidad() > 0) {
-    size_t n = buffer.leer_lote(lote, LOTE_MAX);
-    String json = "{\"lecturas\":[";
-    for (size_t i = 0; i < n; i++) {
-      if (i) json += ",";
-      json += "{\"seq\":" + String(lote[i].seq) + ",\"ts\":" + String(lote[i].ts) +
-              ",\"temp_c\":" + String(lote[i].centi / 100.0, 2) + "}";
-    }
-    json += "]}";
-    WiFiClientSecure cliente;
-    cliente.setCACert(SERVIDOR_CA_PEM);
-    HTTPClient http;
-    http.setTimeout(10000);
-    http.begin(cliente, SERVIDOR_URL);
-    http.addHeader("Content-Type", "application/json");
-    http.addHeader("Authorization", String("Bearer ") + TOKEN_NODO);
-    int codigo = http.POST(json);
-    http.end();
-    Serial.printf("Envio: %u lecturas, respuesta %d\n", (unsigned)n, codigo);
-    if (codigo != 200) return;   // se reintenta en la próxima vuelta, el servidor ignora los repetidos
-    buffer.descartar(n);
+  size_t antes = envio.rechazadas();
+  envio.enviar(buffer, lote, enviar_lote, 12);
+  if (envio.rechazadas() != antes) {
+    const Lectura& r = envio.ultima_rechazada();
+    Serial.printf("Envio: el servidor rechazo %u lectura(s), se descartan. Ultima: ts %u, %.2f C. Total %u\n",
+                  (unsigned)(envio.rechazadas() - antes), (unsigned)r.ts, r.centi / 100.0,
+                  (unsigned)envio.rechazadas());
   }
 }
+
+void actualizar_led() { digitalWrite(PIN_LED, suena || WiFi.status() != WL_CONNECTED); }
 
 void medir() {
   float t = leer_sensor();
   int16_t centi;
   if (!a_centi(t, RANGO, &centi)) {
     Serial.printf("Sensor %s: lectura invalida (%.2f), revise la conexion\n", NOMBRE_SENSOR, t);
+    actualizar_led();                 // igual muestra si se cayó el WiFi
     return;
   }
   time_t ahora = time(nullptr);
@@ -96,9 +111,9 @@ void medir() {
   }
   Lectura l{(uint32_t)ahora / PASO_S, (uint32_t)ahora, centi};
   buffer.agregar(l);
-  bool suena = alarma.actualizar(l.ts, l.centi);
+  suena = alarma.actualizar(l.ts, l.centi);
   digitalWrite(PIN_BUZZER, suena);
-  digitalWrite(PIN_LED, suena || WiFi.status() != WL_CONNECTED);
+  actualizar_led();
   Serial.printf("Sensor %s: %.2f C, ts %u, en buffer %u, perdidas %u%s\n", NOMBRE_SENSOR, centi / 100.0,
                 (unsigned)l.ts, (unsigned)buffer.cantidad(), (unsigned)buffer.perdidas(), suena ? ", ALARMA" : "");
 }
