@@ -74,3 +74,12 @@ def test_rafaga_de_un_corte_de_4h_no_pierde_lecturas(env):
         r = env.enviar(i, T0 - 4 * 3600, T0 - 30, lambda ts: 3.0)
         assert r["aceptadas"] > 0
     assert contar(env) == 4 * 480
+
+
+def test_la_respuesta_trae_la_regla_vigente_para_la_placa(env):
+    r = env.c.post("/api/lecturas", json=lote(0, 1), headers=env.nodo(3)).json()
+    assert r["regla"] == {"limite_c": 5.0, "tolerancia_min": 15}
+    env.c.put("/api/equipos/3/regla", headers=env.usuario("dueno"),
+              json={"limite_c": 30, "tolerancia_min": 1, "aceptar_menos_exigente": True})
+    r = env.c.post("/api/lecturas", json=lote(1, 1), headers=env.nodo(3)).json()
+    assert r["regla"] == {"limite_c": 30.0, "tolerancia_min": 1}
