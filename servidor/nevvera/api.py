@@ -56,8 +56,8 @@ class ConfirmarIn(BaseModel):
 
 
 class ReglaIn(BaseModel):
-    tolerancia_min: int = Field(ge=5, le=60)
-    limite_c: float = Field(ge=-30, le=15)
+    tolerancia_min: int = Field(ge=1, le=60)
+    limite_c: float = Field(ge=-30, le=40)      # sobre el recomendado exige aceptar_menos_exigente
     aceptar_menos_exigente: bool = False
 
 
@@ -321,6 +321,12 @@ def crear_app(cfg=None, reloj=time.time):
             raise HTTPException(404, "Equipo no encontrado")
         return e
 
+    def equipo_vigente(db, usuario, equipo_id):
+        e = equipo_de(db, usuario, equipo_id)
+        if e.baja_ts is not None:                         # un equipo eliminado se consulta, pero no se modifica
+            raise HTTPException(404, "Equipo no encontrado")
+        return e
+
     def alerta_de(db, usuario, alerta_id):
         a = db.get(Alerta, alerta_id)
         if not a or db.get(Equipo, a.equipo_id).local_id != usuario.local_id:
@@ -386,7 +392,7 @@ def crear_app(cfg=None, reloj=time.time):
     def cambiar_regla(equipo_id: int, regla: ReglaIn, request: Request):
         with escribir() as db:
             u = usuario_de(db, request, ["dueno"])
-            e = equipo_de(db, u, equipo_id)
+            e = equipo_vigente(db, u, equipo_id)
             validar_limite(e.tipo, regla)
             e.tolerancia_min, e.limite_c = regla.tolerancia_min, regla.limite_c
             servicio.registrar(db, "Configuración", f"Regla de {e.nombre}: límite {servicio.fmt(e.limite_c, 0)}°C "
@@ -425,6 +431,24 @@ def crear_app(cfg=None, reloj=time.time):
             db.add(Nodo(equipo_id=eq.id, token_hash=servicio.sha(token)))
             servicio.registrar(db, 'Configuración', f'Equipo {eq.id} registrado: {eq.nombre}', servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
             return {'id': eq.id, 'token_nodo': token}
+
+    def cambiar_equipo(equipo_id, request, accion):
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            accion(db, equipo_vigente(db, u, equipo_id), u, int(app.state.reloj()))
+        return {"ok": True}
+
+    @app.post("/api/equipos/{equipo_id}/pausar")
+    def pausar_equipo(equipo_id: int, request: Request):
+        return cambiar_equipo(equipo_id, request, servicio.pausar)
+
+    @app.post("/api/equipos/{equipo_id}/reanudar")
+    def reanudar_equipo(equipo_id: int, request: Request):
+        return cambiar_equipo(equipo_id, request, servicio.reanudar)
+
+    @app.post("/api/equipos/{equipo_id}/eliminar")
+    def eliminar_equipo(equipo_id: int, request: Request):
+        return cambiar_equipo(equipo_id, request, servicio.dar_de_baja)
 
     @app.get("/api/alertas")
     def alertas(request: Request, estado: str = "todas"):

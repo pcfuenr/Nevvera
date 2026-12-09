@@ -41,14 +41,14 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0005"
+    assert revision(motor) == "0006"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0005" and diferencias(motor) == []
+    assert revision(motor) == "0006" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):

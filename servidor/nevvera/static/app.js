@@ -54,13 +54,18 @@ const TABS = ['inicio', 'alertas', 'historial', 'local'];
 let cuentaAbierta = false;
 function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
 
-let actualizando = false;
-async function refrescar() {
-  if (actualizando || S.yo?.requiere_dos_pasos) return;
-  actualizando = true;
+// Después de un cambio hay que pedir el estado de nuevo: si ya había una actualización en curso, trae datos viejos,
+// así que se espera y se repite. La periódica simplemente se salta.
+let actualizando = null;
+async function refrescar(periodica) {
+  if (periodica && actualizando) return;
+  while (actualizando) await actualizando;
+  if (S.yo?.requiere_dos_pasos) return;
+  let listo;
+  actualizando = new Promise(r => { listo = r; });
   try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
   catch (e) { S.conectado = false; if (S.yo && ['inicio', 'equipo'].includes(S.view)) render(true); return; }
-  finally { actualizando = false; pintarConexion(); }
+  finally { actualizando = null; listo(); pintarConexion(); }
   if (S.view === 'inicio' || S.view === 'equipo' || S.view === 'alertas') render(true);
   else pintarNav();
 }
@@ -72,10 +77,11 @@ function pintarConexion() {
     (S.tras ? ' Mostrando los últimos datos recibidos a las ' + hhmm(S.tras / 1000) + '. Reintentando…' : ' Reintentando…');
 }
 window.addEventListener('offline', pintarConexion);
-window.addEventListener('online', () => { if (S.yo) refrescar(); });
+window.addEventListener('online', () => { if (S.yo) refrescar(true); });
 
 // Estado de un equipo, tal como se muestra
 function pillEq(q) {
+  if (q.pausado) return ['gray', 'Pausado'];
   if (q.temp === null) return ['gray', 'Sin lecturas'];
   if (!vigente(q)) return ['gray', q.reportando ? 'Sin lectura reciente' : 'Sin datos'];
   if (q.temp > q.limite_c) return q.estado === 'excursion' ? ['bad', q.accion_ts ? 'Fuera de rango · acción registrada' : 'Fuera de rango'] : ['warn', 'Sobre el límite'];
@@ -86,8 +92,9 @@ function pillEq(q) {
 }
 const vigente = q => q.temp !== null && q.reportando && q.lectura_vigente !== false && q.ts <= ahoraSrv() && ahoraSrv() - q.ts < (q.vigencia_s || 300);
 const tempTxt = q => vigente(q) ? fmt(q.temp) + ' °C' : '—';
-const tempClase = q => !vigente(q) ? 'c-mut' : q.temp > q.limite_c ? (q.estado === 'excursion' ? 'c-bad' : 'c-warn') : '';
+const tempClase = q => q.pausado || !vigente(q) ? 'c-mut' : q.temp > q.limite_c ? (q.estado === 'excursion' ? 'c-bad' : 'c-warn') : '';
 function subTxt(q) {
+  if (q.pausado) return 'Sin avisos hasta reanudarlo';
   const lim = 'Límite ' + fmt(q.limite_c, 0) + ' °C';
   if (q.temp === null) return 'Aún no reporta';
   if (!vigente(q)) return 'Última lectura hace ' + dur(ahoraSrv() - q.ts) + (q.reportando ? ' · sincronizando historial' : ' · sin conexión');
@@ -184,7 +191,8 @@ function vInicio() {
   }
   h += '<div class="secc"><h2>Mis equipos <span class="count">' + e.equipos.length + '</span></h2><span class="mut" id="act">Actualizado hace ' + dur((Date.now() - S.tras) / 1000) + '</span></div>';
   h += '<div class="eqg">';
-  [...e.equipos].sort((a, b) => RANGO[pillEq(a)[0]] - RANGO[pillEq(b)[0]]).forEach(q => {
+  const orden = q => q.pausado ? 5 : RANGO[pillEq(q)[0]];          // los pausados van al final
+  [...e.equipos].sort((a, b) => orden(a) - orden(b)).forEach(q => {
     const [c, t] = pillEq(q);
     h += '<button class="eqc' + (q.estado === 'excursion' ? ' alerta' : '') + '" onclick="' + (q.alerta_id ? 'verAlerta(' + q.alerta_id + ')' : 'verEq(' + q.id + ')') + '">' +
       '<span class="eq-head"><span class="equipment-icon">' + icono('excursion') + '</span><span class="eqn">' + esc(q.nombre) + '</span>' + icono('arrow') + '</span>' +
@@ -229,10 +237,12 @@ function avisosHtml(d) {
   const persistentes = d.avisos.filter(a => a.tipo === 'persistencia');
   if (persistentes.length) h += blk('Aviso por problema persistente', persistentes.map(lin).join('<br>'));
   if (d.estado === 'resuelta') h += blk('Recuperación verificada', 'Se verificaron ' + esc(d.recuperacion_texto) + '. Cierre automático a las ' + hhmm(d.resuelta_ts) + '.');
+  if (d.estado === 'cerrada') h += blk('Cerrada sin verificar recuperación', 'El equipo se pausó o se eliminó a las ' + hhmm(d.resuelta_ts) + '.');
   if (d.estado === 'recuperada') h += blk('Cierre automático', 'El nodo volvió a enviar lecturas recientes. Cerrada por el sistema a las ' + hhmm(d.confirmada_ts) + '.');
   else if (d.accion_ts || (d.estado === 'confirmada')) h += blk('Acción registrada' + (d.estado === 'abierta' ? ' · esperando recuperación' : ''), 'Causa: ' + esc(d.causa) + '. ' + d.acciones.map(esc).join(', ') + '.' +
     (d.nota ? '<br>Nota: ' + esc(d.nota) : '') + '<br>' + hhmm(d.confirmada_ts) + (d.t_conf_s !== null ? ' · en ' + d.t_conf_s + ' s' : ''));
   else if (d.estado === 'resuelta') h += blk('Registro', 'La temperatura se recuperó sin una acción registrada.');
+  else if (d.estado === 'cerrada') h += blk('Registro', 'Se cerró sin una acción registrada.');
   else if (d.recibida_ts) h += blk('Recepción confirmada', esc(d.recibida_por) + ' · ' + hhmm(d.recibida_ts) + '. Falta registrar la acción correctiva.');
   else if (d.escalada) h += blk('Sin confirmar', 'Ya se avisó a todos los responsables. Confirme la recepción.');
   else h += blk('Pendiente de confirmación', 'Si no confirma antes de las ' + hhmm(d.escala_ts) + ', se avisa a ' + esc(lista(d.escala_a)) +
@@ -342,6 +352,7 @@ function vEquipo() {
 // Alertas
 const estadoAlerta = a => a.estado === 'recuperada' ? ['ok', 'Cierre automático · conexión restablecida']
   : a.estado === 'resuelta' ? ['ok', 'Resuelta · temperatura recuperada']
+  : a.estado === 'cerrada' ? ['gray', 'Cerrada · equipo pausado o eliminado']
   : a.estado !== 'abierta' ? ['ok', 'Cerrada · ' + esc(a.causa) + (a.t_conf_s !== null ? ' · ' + a.t_conf_s + ' s' : '')]
   : a.accion_ts ? ['bad', a.persistencia_ts ? 'Problema persistente · responsables avisados' : 'Acción registrada · esperando recuperación']
   : a.recibida_ts ? ['warn', 'Recibida, falta la acción'] : a.escalada ? ['bad', 'Escalada, sin confirmar'] : ['bad', 'Sin confirmar'];
@@ -371,8 +382,8 @@ async function vLocal() {
     '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
   h += cambioLocalHtml(y);
   if (dueno) h += seguridadHtml(y) + administracionHtml(e) + await personasHtml();
-  h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min</span></div>').join('') +
-    (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button></details>').join('')
+  h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
+    (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
   h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
     '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
@@ -475,7 +486,7 @@ function tic() {
 setInterval(tic, 1000);
 setInterval(() => {
   if (!S.yo) return;
-  refrescar();
+  refrescar(true);
   if (S.view === 'alerta') cargarAlerta();
   if (S.view === 'equipo') cargarEq();
 }, 5000);
