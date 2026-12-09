@@ -85,3 +85,18 @@ def test_analizar_escribe_el_resumen_y_rechaza_planillas_incompletas(tmp_path, c
     (tmp_path / "mala.csv").write_text("participante,fecha\nP1,2026-12-10\n", encoding="utf-8")
     assert analizar.principal(["--csv", str(tmp_path / "mala.csv"), "--salida", salida]) == 1
     capsys.readouterr()
+
+
+def test_estimacion_klm_es_coherente_con_el_flujo_del_panel(tmp_path, capsys):
+    klm = cargar("estimacion_klm")
+    app_js = (Path(__file__).resolve().parents[1] / "nevvera" / "static" / "app.js").read_text(encoding="utf-8")
+    for boton in ("Atender alerta", "Confirmar recepción", "Registrar acción correctiva", "Siguiente", "Registrar acción"):
+        assert boton in app_js        # si cambia el flujo del panel, hay que actualizar el modelo
+    habitual, _ = klm.estimar(primera_vez=False)
+    lenta, _ = klm.estimar(primera_vez=True, palabras_min=120)
+    assert habitual < klm.estimar(primera_vez=True, palabras_min=200)[0] < lenta < klm.estimar(True, 120, errores=2)[0]
+    salida = str(tmp_path / "klm")
+    assert klm.principal(salida) == 0
+    assert "NO ES UNA PRUEBA CON USUARIOS" in Path(salida + ".txt").read_text(encoding="utf-8")
+    assert len(json.loads(Path(salida + ".json").read_text(encoding="utf-8"))["escenarios"]) == 4
+    capsys.readouterr()

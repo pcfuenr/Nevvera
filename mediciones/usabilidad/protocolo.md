@@ -1,5 +1,7 @@
 # Prueba con usuarios: confirmar una alerta en 90 s (RNF-U-2)
 
+Mientras no se haga esta prueba, hay una estimación por modelo (KLM) y un recorrido experto del flujo en `evaluacion.md`. No reemplazan a la prueba.
+
 Meta: una persona que recibe una alerta en el celular la confirma en 90 s o menos. Se prueba con 3 a 5 personas, idealmente al menos una que trabaje en una carnicería o pescadería. Se cronometra a cada una, se anotan los errores y los comentarios, y se corrige en el panel lo que se pueda.
 
 ## Qué se necesita
@@ -72,4 +74,4 @@ Escribe `resultados_usabilidad.txt` y `resultados_usabilidad.json` en esta carpe
 
 ## Correcciones hechas a partir de la prueba
 
-Pendiente: se completa después de la prueba.
+Pendiente: se completa después de la prueba. Las correcciones que salieron de la evaluación sin usuarios están en `evaluacion.md`.

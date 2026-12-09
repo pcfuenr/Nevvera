@@ -1,0 +1,13 @@
+Estimación KLM del tiempo para confirmar una alerta (RNF-U-2, meta 90 s)
+ESTIMACIÓN POR MODELO, NO ES UNA PRUEBA CON USUARIOS.
+
+Flujo de 7 toques: Atender alerta > Confirmar recepción > Registrar acción correctiva > Elegir la causa > Elegir una acción > Siguiente > Registrar acción.
+Parámetros: M 1,35 s, P 1,1 s, T 0,2 s, R 0,5 s.
+
+  Usuario habitual (conoce el panel): 19,2 s -> dentro de la meta
+  Primera vez, lectura rápida: 72,3 s -> dentro de la meta
+  Primera vez, lectura lenta: 102,3 s -> FUERA de la meta
+  Primera vez, lectura lenta y 2 errores: 118,3 s -> FUERA de la meta
+
+El peor escenario modelado da 118,3 s y supera la meta.
+Falta confirmarlo con personas reales siguiendo protocolo.md.

@@ -15,7 +15,7 @@ Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
 | `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
 | `mediciones/confiabilidad/` | Modelo de disponibilidad serie-paralelo de la cadena de aviso (requisito 4), con sensibilidad y simulación Monte Carlo. Valores supuestos. |
 | `mediciones/respaldo/` | Tiempo de respaldo y restauración cifrados con 30 días de 120 nodos. Datos sintéticos. |
-| `mediciones/usabilidad/` | Prueba con 3 a 5 usuarios de RNF-U-2 (confirmar una alerta en 90 s): protocolo, script que dispara la alerta, planilla y resumen. |
+| `mediciones/usabilidad/` | Prueba con 3 a 5 usuarios de RNF-U-2 (confirmar una alerta en 90 s): protocolo, script que dispara la alerta, planilla y resumen. Mientras tanto, una estimación KLM y un recorrido experto (`evaluacion.md`), que no reemplazan a la prueba. |
 | `docs/defectos.md` | Registro de defectos corregidos y pendientes abiertos. |
 | `docs/migraciones.md` | Migraciones de la base con Alembic y cómo agregar una. |
 | `docs/respaldos.md` | Respaldos cifrados: puesta en marcha, restauración y simulacro. |
