@@ -105,9 +105,9 @@ async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.str
 async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
 function accionesEquipo(q) {
-  return (q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
+  return ' ' + (q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
     : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>') +
-    '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' +
+    ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' +
     '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el nodo se desconecte.') + '</p>';
 }
 async function cambiarEquipo(id, accion) {
