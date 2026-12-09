@@ -52,7 +52,11 @@ function toast(t) {
 }
 const TABS = ['inicio', 'alertas', 'historial', 'local'];
 let cuentaAbierta = false;
-function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
+function go(v) {
+  if (S.yo?.privacidad_requerida) v = 'privacidad';
+  else if (S.yo?.requiere_dos_pasos) v = 'local';
+  cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0;
+}
 
 // Después de un cambio hay que pedir el estado de nuevo: si ya había una actualización en curso, trae datos viejos,
 // así que se espera y se repite. La periódica simplemente se salta.
@@ -458,7 +462,7 @@ function pintarNav() {
   const nav = document.getElementById('nav');
   if (nav.dataset.view !== S.tab || nav.dataset.html !== html) { nav.innerHTML = html; nav.dataset.view = S.tab; nav.dataset.html = html; }
 }
-const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal};
+const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal, privacidad: vPrivacidad};
 let dibujo = 0;
 async function render(suave) {
   const version = ++dibujo;
@@ -467,6 +471,7 @@ async function render(suave) {
   pintarConexion();
   document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
   if (!S.yo) { main.innerHTML = vLogin(); return; }
+  if (S.yo.privacidad_requerida && S.view !== 'privacidad') S.view = 'privacidad';
   const top = main.scrollTop, v = S.view, activo = document.activeElement, foco = activo && activo.id;
   const accionFoco = main.contains(activo) && activo.getAttribute('onclick');
   const detalles = [...main.querySelectorAll('details')].map(d => d.open);
@@ -516,3 +521,23 @@ setInterval(() => {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+function vPrivacidad() {
+  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión 1.0') +
+    '<section class="card"><p>Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
+    blk('Datos que usamos', 'Nombre, correo, teléfono, rol, turno y local. No se solicita RUT, dirección, ubicación del personal, fotos ni datos de pago.') +
+    blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo o WhatsApp cuando corresponda.') +
+    blk('Uso de WhatsApp', 'Solo se envían avisos por WhatsApp si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
+    blk('Conservación y derechos', 'Los datos se conservan según las reglas de baja y retención. Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales.') +
+    '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
+}
+
+async function aceptarPrivacidad() {
+  try {
+    await api('/privacidad/aceptar', {method:'POST', body:JSON.stringify({version:'1.0'})});
+    S.yo.privacidad_requerida = false;
+    S.yo.privacidad_version = '1.0';
+    await refrescar();
+    go(S.yo.requiere_dos_pasos ? 'local' : 'inicio');
+  } catch(e) { toast(e.message); }
+}
