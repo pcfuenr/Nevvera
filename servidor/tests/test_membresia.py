@@ -207,6 +207,7 @@ def test_telefono_se_valida_guarda_y_queda_en_la_bitacora(env):
 
     with env.db() as db:
         assert db.get(Usuario, 2).telefono == "+56987654321"
+        assert db.get(Usuario, 2).consent_wa is True
 
     bit = env.c.get("/api/bitacora", headers=DUENO).json()
     assert bit[0]["tipo"] == "Datos personales"
