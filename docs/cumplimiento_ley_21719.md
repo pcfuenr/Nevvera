@@ -43,6 +43,7 @@ El rol se toma de la membresía de la persona en el local de su sesión. Una per
 | Activar la verificación en dos pasos | `POST /api/auth/totp/*` | Sí (obligatoria fuera de demo) | No | No | `test_coherencia_e1.py` |
 | Cambiar su consentimiento de WhatsApp | `POST /api/consentimiento` | Sí | Sí | Sí | `test_integridad_y_seguridad.py` |
 | Ejercer sus derechos y ver sus solicitudes | `POST/GET /api/derechos` | Sí | Sí | Sí | `test_datos_personales.py` |
+| Ver sus datos ("Ver mis datos", sin crear una solicitud ni un registro en la bitácora) | `GET /api/mis-datos` | Sí | Sí | Sí | `test_datos_personales.py` |
 | Cambiar de local | `POST /api/auth/local` | Si tiene membresía activa en ese local | Igual | Igual | `test_membresia.py` |
 
 Decisiones:

@@ -665,7 +665,12 @@ def solicitar_derecho(db, usuario, tipo, ahora):
     if tipo != "acceso":
         return {"solicitud": s.id, "tipo": tipo, "estado": s.estado}
     s.estado = "atendida"
-    return {"solicitud": s.id, "tipo": tipo, "estado": s.estado, "datos": {
+    return {"solicitud": s.id, "tipo": tipo, "estado": s.estado, "datos": datos_propios(db, usuario)}
+
+
+def datos_propios(db, usuario):
+    """Lo que Nevvera guarda de la persona. Solo lectura: no crea solicitudes ni registros en la bitácora."""
+    return {
         "nombre": usuario.nombre, "rol": ROLES_TXT[usuario.rol], "correo": usuario.correo, "telefono": usuario.telefono,
         "membresias": [{"local": db.get(Local, m.local_id).nombre, "rol": ROLES_TXT[m.rol], "activa": m.activa,
                         "desde": m.desde, "hasta": m.hasta} for m in
@@ -673,7 +678,7 @@ def solicitar_derecho(db, usuario, tipo, ahora):
         "consentimientos": [{"canal": c.canal, "otorgado": c.otorgado, "ts": c.ts} for c in
                             db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == usuario.id).order_by(Consentimiento.id))],
         "solicitudes": [{"id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado} for q in
-                        db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == usuario.id).order_by(SolicitudDerecho.id))]}}
+                        db.scalars(select(SolicitudDerecho).where(SolicitudDerecho.usuario_id == usuario.id).order_by(SolicitudDerecho.id))]}
 
 
 def retencion(db, cfg, ahora):

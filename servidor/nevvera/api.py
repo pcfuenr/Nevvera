@@ -551,6 +551,12 @@ def crear_app(cfg=None, reloj=time.time):
             except ValueError as e:
                 raise HTTPException(422, str(e))
 
+    @app.get("/api/mis-datos")
+    def mis_datos(request: Request):
+        """Consulta de los datos propios desde el panel. La solicitud formal de acceso es POST /api/derechos."""
+        with Session(engine) as db:
+            return servicio.datos_propios(db, usuario_de(db, request))
+
     @app.get("/api/derechos")
     def mis_derechos(request: Request):
         with Session(engine) as db:
