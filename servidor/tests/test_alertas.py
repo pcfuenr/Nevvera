@@ -31,7 +31,7 @@ def test_excursion_alerta_recien_a_los_15min(env):
     assert a["tipo"] == "excursion" and a["estado"] == "abierta" and "16min" in a["mensaje"]
 
 
-def test_aviso_por_dos_canales_al_encargado_del_turno(env):
+def test_aviso_por_dos_canales_al_encargado_en_su_horario(env):
     crear_excursion(env)
     msgs = env.outbox()
     assert {m["canal"] for m in msgs} == {"correo", "whatsapp"}
@@ -96,7 +96,7 @@ def test_nodos_sin_lecturas_no_generan_silencio(env):
     assert tick(env)["alertas_nuevas"] == []
 
 
-def test_escalamiento_a_los_10min_al_siguiente_turno(env):
+def test_escalamiento_a_los_10min_a_los_encargados_fuera_de_horario_y_al_dueno(env):
     aid = crear_excursion(env)
     antes = len(env.outbox())
     env.t += 9 * 60
@@ -107,7 +107,7 @@ def test_escalamiento_a_los_10min_al_siguiente_turno(env):
     env.mantener(3, lambda ts: 7.0)
     tick(env)
     nuevos = env.outbox()[antes:]
-    assert len(nuevos) == 4                                  # encargado del turno 2 y dueño, por 2 canales
+    assert len(nuevos) == 4                                  # encargada de noche y dueño, por 2 canales
     assert all(m["texto"].startswith("ESCALADA") for m in nuevos)
     assert next(a for a in env.c.get("/api/alertas", headers=env.usuario()).json() if a["id"] == aid)["escalada"]
     env.t += 60
@@ -238,3 +238,65 @@ def test_tolerancia_cero_alerta_con_la_primera_lectura_sobre_el_limite(env):
     env.t = T0 + 30
     r = env.enviar(3, T0 + 30, T0 + 30, lambda ts: 7.5)
     assert len(r["alertas_nuevas"]) == 1
+
+
+# Horario de cada encargado (T-N6)
+
+def fijar_horario(env, membresia, desde, hasta):
+    r = env.c.put(f"/api/miembros/{membresia}/horario", headers=env.usuario("dueno"),
+                  json={"horario_desde": desde, "horario_hasta": hasta})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def correos_avisados(env, desde=0):
+    return {m["destino"] for m in env.outbox()[desde:] if m["canal"] == "correo"}
+
+
+def test_cada_encargado_recibe_el_aviso_en_su_propio_horario(env):
+    # T0 es 12:00 en Santiago. Javiera (usuario2) de 13:00 a 21:00 y Camila (usuario3) de 06:00 a 14:00
+    fijar_horario(env, 2, "13:00", "21:00")
+    assert fijar_horario(env, 3, "06:00", "14:00")["de_turno"] is True
+    aid = crear_excursion(env)              # se crea a las 12:16
+    assert correos_avisados(env) == {"usuario3@ejemplo.cl"}
+    d = env.c.get(f"/api/alertas/{aid}", headers=env.usuario()).json()
+    assert set(d["escala_a"]) == {"Javiera Soto", "Pedro Muñoz"}
+    antes = len(env.outbox())
+    env.t += 10 * 60
+    env.mantener(3, lambda ts: 7.0)
+    tick(env)
+    assert correos_avisados(env, antes) == {"usuario2@ejemplo.cl", "usuario1@ejemplo.cl"}
+
+
+def test_horarios_que_se_cruzan_avisan_a_ambos_encargados(env):
+    fijar_horario(env, 3, "11:00", "15:00")
+    crear_excursion(env)
+    assert correos_avisados(env) == {"usuario2@ejemplo.cl", "usuario3@ejemplo.cl"}
+
+
+def test_horario_que_cruza_la_medianoche(env):
+    from nevvera.servicio import de_turno
+    from nevvera.modelos import Membresia
+    noche = Membresia(horario_desde=22 * 60, horario_hasta=6 * 60 + 30)
+    assert [de_turno(noche, h * 60) for h in (21, 22, 23, 0, 6, 7, 12)] == [False, True, True, True, True, False, False]
+    assert de_turno(noche, 6 * 60 + 29) and not de_turno(noche, 6 * 60 + 30)
+    assert not de_turno(Membresia(), 600)
+    # A las 12:16 nadie está en su horario: el aviso inicial va al dueño
+    fijar_horario(env, 2, "22:00", "06:30")
+    crear_excursion(env)
+    assert correos_avisados(env) == {"usuario1@ejemplo.cl"}
+
+
+def test_solo_el_dueno_cambia_horarios_de_encargados_de_su_local_y_queda_en_la_bitacora(env):
+    cuerpo = {"horario_desde": "09:00", "horario_hasta": "17:00"}
+    assert env.c.put("/api/miembros/2/horario", headers=env.usuario(), json=cuerpo).status_code == 403
+    assert env.c.put("/api/miembros/4/horario", headers=env.usuario("dueno"), json=cuerpo).status_code == 422   # lectura
+    assert env.c.put("/api/miembros/99/horario", headers=env.usuario("dueno"), json=cuerpo).status_code == 404
+    assert env.c.put("/api/miembros/2/horario", headers=env.usuario("dueno"),
+                     json={"horario_desde": "09:00", "horario_hasta": "09:00"}).status_code == 422
+    m = fijar_horario(env, 2, "09:00", "17:00")
+    assert (m["horario_desde"], m["horario_hasta"]) == ("09:00", "17:00")
+    bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
+    assert bit[0]["texto"] == "Horario de la persona N.º 2: de 09:00 a 17:00" and bit[0]["actor"] == "Pedro Muñoz (Dueño)"
+    env.c.post("/api/miembros/2/revocar", headers=env.usuario("dueno"))
+    assert env.c.put("/api/miembros/2/horario", headers=env.usuario("dueno"), json=cuerpo).status_code == 404

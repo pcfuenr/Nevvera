@@ -27,8 +27,6 @@ class Config:
     desfase_max_s: int = 300           # adelanto máximo del reloj del nodo. Más adelanto se rechaza (422)
     ventana_vivo_min: int = 10         # datos más viejos que esto se consideran historial, no alertan
     zona: str = "America/Santiago"
-    turno1_desde: int = 8
-    turno1_hasta: int = 20
     secret_key_file: str = "data/nevvera.key"
 
     @classmethod

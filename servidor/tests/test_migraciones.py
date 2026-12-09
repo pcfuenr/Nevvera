@@ -41,14 +41,14 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0006"
+    assert revision(motor) == "0007"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0006" and diferencias(motor) == []
+    assert revision(motor) == "0007" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
@@ -78,11 +78,12 @@ def base_0001_con_un_local(engine):
 
 def test_la_0002_traspasa_rol_y_turno_a_la_membresia(motor):
     base_0001_con_un_local(motor)
-    migrar(motor)
+    migrar(motor, "0002")
     with motor.connect() as c:
         filas = c.execute(text("SELECT usuario_id, local_id, rol, turno, activa FROM membresia ORDER BY usuario_id")).all()
     assert [tuple(f) for f in filas] == [(1, 1, "dueno", None, True), (2, 1, "encargado", 2, True)]
     assert {"local_id", "rol", "turno"}.isdisjoint({c["name"] for c in inspect(motor).get_columns("usuario")})
+    migrar(motor)
     assert diferencias(motor) == []
 
 
@@ -109,3 +110,26 @@ def test_bajar_a_0001_y_volver_a_subir_conserva_a_las_personas(motor):
             (1, "dueno", None), (2, "encargado", 2)]
     migrar(motor)
     assert diferencias(motor) == []
+
+
+def test_la_0007_pasa_cada_turno_a_un_horario_y_la_bajada_lo_devuelve(motor):
+    base_0001_con_un_local(motor)
+    migrar(motor, "0006")
+    with motor.begin() as c:
+        c.execute(text("INSERT INTO usuario (id, nombre, consent_wa, key_hash) VALUES (3, 'Turno día', false, :k)"),
+                  {"k": sha("clave-dia")})
+        c.execute(text("INSERT INTO membresia (usuario_id, local_id, rol, turno, activa, desde) VALUES "
+                       "(3, 1, 'encargado', 1, true, 0)"))
+    migrar(motor)
+    with motor.connect() as c:
+        filas = c.execute(text("SELECT usuario_id, horario_desde, horario_hasta FROM membresia ORDER BY usuario_id")).all()
+    assert [tuple(f) for f in filas] == [(1, None, None), (2, 1200, 480), (3, 480, 1200)]
+    assert "turno" not in {c["name"] for c in inspect(motor).get_columns("membresia")}
+    cfg = config_alembic()
+    with motor.begin() as c:
+        cfg.attributes["connection"] = c
+        c.execute(text("UPDATE membresia SET horario_desde = 600, horario_hasta = 900 WHERE usuario_id = 2"))
+        command.downgrade(cfg, "0006")
+    with motor.connect() as c:
+        filas = c.execute(text("SELECT usuario_id, turno FROM membresia ORDER BY usuario_id")).all()
+    assert [tuple(f) for f in filas] == [(1, None), (2, 1), (3, 1)]       # 10:00 a 15:00 incluye el mediodía

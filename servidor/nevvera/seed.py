@@ -34,16 +34,19 @@ def sembrar(db, cfg, demo=False):
         db.add(Nodo(equipo_id=eq.id, token_hash=sha(tok)))
         cred["nodos"][nombre] = tok
     # Nombres ficticios, no corresponden a personas reales
-    usuarios = [("dueno", "Pedro Muñoz", None, "dueno-demo"), ("encargado", "Javiera Soto", 1, "encargado1-demo"),
-                ("encargado", "Camila Rojas", 2, "encargado2-demo"), ("lectura", "Diego Fuentes", None, "lectura-demo")]
+    # Horario en minutos desde la medianoche: Javiera de 08:00 a 20:00 y Camila de 20:00 a 08:00
+    usuarios = [("dueno", "Pedro Muñoz", None, "dueno-demo"), ("encargado", "Javiera Soto", (480, 1200), "encargado1-demo"),
+                ("encargado", "Camila Rojas", (1200, 480), "encargado2-demo"), ("lectura", "Diego Fuentes", None, "lectura-demo")]
     ahora = int(time.time())
-    for n, (rol, nombre, turno, kd) in enumerate(usuarios, 1):
+    for n, (rol, nombre, horario, kd) in enumerate(usuarios, 1):
         k = clave(kd)
         u = Usuario(nombre=nombre, correo=f"usuario{n}@ejemplo.cl",
                     telefono=f"+5690000000{n}", consent_wa=rol != "lectura", key_hash=sha(k))
         db.add(u)
         db.flush()
-        db.add(Membresia(usuario_id=u.id, local_id=loc.id, rol=rol, turno=turno, activa=True, desde=ahora))
+        desde_h, hasta_h = horario or (None, None)
+        db.add(Membresia(usuario_id=u.id, local_id=loc.id, rol=rol, horario_desde=desde_h, horario_hasta=hasta_h,
+                         activa=True, desde=ahora))
         if u.consent_wa:
             db.add(Consentimiento(usuario_id=u.id, canal="whatsapp", otorgado=True, ts=ahora))
         cred["usuarios"][nombre] = k

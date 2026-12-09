@@ -8,8 +8,11 @@ async function cambiarLocal(id) { try { await api('/auth/local', {method:'POST',
 async function personasHtml() {
   const lista = S.miembros = await api('/miembros').catch(() => []);
   const solicitudes = S.solicitudesPendientes = await api('/derechos/pendientes');
-  const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + (m.turno ? ' · turno ' + m.turno : '') + '</span></span>' +
-    (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</div>';
+  const horario = m => m.horario_desde ? ' · ' + m.horario_desde + ' a ' + m.horario_hasta + (m.de_turno ? ' · de turno ahora' : '') : '';
+  const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + horario(m) + '</span></span>' +
+    (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</div>' +
+    (m.activa && m.rol === 'encargado' ? '<details class="technical"><summary>Cambiar horario de ' + esc(m.nombre) + '</summary>' +
+      camposHorario('hr-' + m.id, m.horario_desde, m.horario_hasta) + '<button class="btn sm" onclick="guardarHorario(' + m.id + ')">Guardar horario</button></details>' : '');
   const solicitud = q => {
     const aviso = q.plazo_vencido ? '<p class="mut">Plazo de 30 días vencido; requiere atención.</p>'
       : q.aviso_plazo ? '<p class="mut">Aviso: quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
@@ -34,17 +37,28 @@ async function personasHtml() {
     '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
     '<h2 class="titulo">Dar acceso</h2><label class="mut" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
     '<label class="mut" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
-    '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
+    '<div id="mb-turno-c">' + camposHorario('mb', '08:00', '20:00') + '</div>' +
     '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
     '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
     '<details class="card"><summary>Solicitudes de datos (' + solicitudes.length + ' pendientes)</summary>' +
     (solicitudes.length ? solicitudes.map(solicitud).join('') : '<p class="mut">No hay solicitudes pendientes.</p>') + '</details>' +
     (S.nuevaClave ? '<section class="card"><h2 class="titulo">Clave de ' + esc(S.nuevaClave.nombre) + '</h2><p class="mut">Entrégala en persona. Solo se muestra una vez.</p><input class="campo" readonly aria-label="Clave de acceso nueva" value="' + esc(S.nuevaClave.clave) + '"><button class="btn sm sec" onclick="S.nuevaClave=null;render()">Ya la entregué</button></section>' : '');
 }
+// Horario de un encargado: recibe los avisos en su horario y los escalamientos fuera de él. Puede cruzar la medianoche.
+function camposHorario(id, desde, hasta) {
+  return '<div class="row" style="justify-content:flex-start;gap:8px"><span><label class="mut" for="' + id + '-desde">Horario desde</label><input class="campo" type="time" id="' + id + '-desde" value="' + esc(desde || '') + '"></span>' +
+    '<span><label class="mut" for="' + id + '-hasta">hasta</label><input class="campo" type="time" id="' + id + '-hasta" value="' + esc(hasta || '') + '"></span></div>' +
+    '<p class="mut" style="margin-top:0">Recibe los avisos en este horario. Fuera de él solo le llegan las alertas que nadie confirmó a tiempo. Si termina antes de empezar, cruza la medianoche (por ejemplo 20:00 a 08:00).</p>';
+}
+const valorHorario = id => ({horario_desde: document.getElementById(id + '-desde').value || null, horario_hasta: document.getElementById(id + '-hasta').value || null});
+async function guardarHorario(id) {
+  try { await api('/miembros/' + id + '/horario', {method:'PUT', body:JSON.stringify(valorHorario('hr-' + id))}); render(); toast('Horario guardado'); }
+  catch(e){ toast(e.message); }
+}
 async function agregarMiembro() {
   const rol = document.getElementById('mb-rol').value;
   try { S.nuevaClave = await api('/miembros', {method:'POST', body:JSON.stringify({nombre:document.getElementById('mb-nombre').value, rol,
-      turno: rol === 'encargado' ? +document.getElementById('mb-turno').value : null, correo: document.getElementById('mb-correo').value || null})});
+      ...(rol === 'encargado' ? valorHorario('mb') : {}), correo: document.getElementById('mb-correo').value || null})});
     render(); toast('Acceso creado');
   } catch(e){ toast(e.message); }
 }

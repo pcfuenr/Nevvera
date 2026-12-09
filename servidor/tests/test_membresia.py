@@ -1,4 +1,4 @@
-"""Pruebas de la Membresía (Usuario N:1 Local con rol y turno): alta y baja de personas, sesiones por local y
+"""Pruebas de la Membresía (Usuario N:1 Local con rol y horario): alta y baja de personas, sesiones por local y
 avisos solo a quienes tienen acceso vigente. Modelo de datos de E1 y E2, requisito RF-9."""
 from sqlalchemy import select
 
@@ -8,7 +8,7 @@ from tests.conftest import T0
 from tests.test_alertas import crear_excursion
 
 DUENO = {"x-api-key": "dueno-demo"}
-JAVIERA = 2          # membresía de Javiera Soto, encargada del turno 1 (el de T0)
+JAVIERA = 2          # membresía de Javiera Soto, encargada de 08:00 a 20:00 (de turno a las 12:00 de T0)
 
 
 def miembros(env):
@@ -17,14 +17,15 @@ def miembros(env):
 
 def test_el_seed_deja_una_membresia_por_persona(env):
     m = miembros(env)
-    assert {k: (v["rol"], v["turno"]) for k, v in m.items()} == {
-        "Pedro Muñoz": ("dueno", None), "Javiera Soto": ("encargado", 1),
-        "Camila Rojas": ("encargado", 2), "Diego Fuentes": ("lectura", None)}
+    assert {k: (v["rol"], v["horario_desde"], v["horario_hasta"], v["de_turno"]) for k, v in m.items()} == {
+        "Pedro Muñoz": ("dueno", None, None, False), "Javiera Soto": ("encargado", "08:00", "20:00", True),
+        "Camila Rojas": ("encargado", "20:00", "08:00", False), "Diego Fuentes": ("lectura", None, None, False)}
     assert all(v["activa"] for v in m.values())
 
 
 def test_el_dueno_agrega_un_encargado_y_su_clave_funciona_una_vez_entregada(env):
-    r = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana Pérez", "rol": "encargado", "turno": 2})
+    r = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana Pérez", "rol": "encargado",
+                                                         "horario_desde": "22:00", "horario_hasta": "06:30"})
     assert r.status_code == 201
     clave = r.json()["clave"]
     yo = env.c.get("/api/yo", headers={"x-api-key": clave}).json()
@@ -35,8 +36,14 @@ def test_el_dueno_agrega_un_encargado_y_su_clave_funciona_una_vez_entregada(env)
     assert env.c.get("/api/bitacora", headers=DUENO).json()[0]["texto"] == "Acceso otorgado a la persona N.º 5 (Encargado)"
 
 
-def test_un_encargado_necesita_turno_y_no_se_crean_duenos_desde_el_panel(env):
-    assert env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana", "rol": "encargado"}).status_code == 422
+def test_un_encargado_necesita_horario_y_no_se_crean_duenos_desde_el_panel(env):
+    for horario in ({}, {"horario_desde": "08:00"}, {"horario_desde": "08:00", "horario_hasta": "08:00"},
+                    {"horario_desde": "24:00", "horario_hasta": "08:00"}, {"horario_desde": "8:00", "horario_hasta": "20:00"}):
+        r = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana", "rol": "encargado", **horario})
+        assert r.status_code == 422, horario
+    lectura = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana", "rol": "lectura", "horario_desde": "08:00",
+                                                                 "horario_hasta": "20:00"}).json()
+    assert lectura["horario_desde"] is None                     # el horario solo aplica a encargados
     assert env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana", "rol": "dueno"}).status_code == 422
 
 
@@ -75,7 +82,7 @@ def test_una_persona_revocada_ya_no_recibe_avisos(env):
     env.c.post(f"/api/miembros/{JAVIERA}/revocar", headers=DUENO)
     crear_excursion(env)
     destinos = {m["destino"] for m in env.outbox() if m["canal"] == "correo"}
-    assert destinos == {"usuario1@ejemplo.cl"}        # sin encargado en el turno 1, avisa al dueño
+    assert destinos == {"usuario1@ejemplo.cl"}        # sin encargado en su horario, avisa al dueño
 
 
 def otro_local_para_javiera(env, rol="dueno"):
