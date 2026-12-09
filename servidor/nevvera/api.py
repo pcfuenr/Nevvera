@@ -5,6 +5,7 @@ import time
 import secrets
 from typing import Literal
 from contextlib import asynccontextmanager, contextmanager
+import re
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, JSONResponse
@@ -85,6 +86,7 @@ class MiembroIn(BaseModel):
     rol: Literal['encargado', 'lectura']           # un dueño nuevo se agrega con python -m nevvera.seed, no desde el panel
     turno: Literal[1, 2] | None = None
     correo: str | None = Field(None, max_length=120)
+    telefono: str | None = Field(None, max_length=32)
 
 
 class CodigoIn(BaseModel):
@@ -102,6 +104,7 @@ class DerechoIn(BaseModel):
 class ResolverDerechoIn(BaseModel):
     nombre: str | None = Field(None, max_length=60)
     correo: str | None = Field(None, max_length=120)
+    telefono: str | None = Field(None, max_length=32)
 
 
 class RechazarDerechoIn(BaseModel):
@@ -114,6 +117,10 @@ class TextoIn(BaseModel):
 
 class TickIn(BaseModel):
     ahora: int | None = None
+
+
+class TelefonoIn(BaseModel):
+    telefono: str | None = Field(None, max_length=32)
 
 
 def crear_app(cfg=None, reloj=time.time):
@@ -355,7 +362,8 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
-                    "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
+                    "whatsapp": u.consent_wa, "telefono": u.telefono,
+                    "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
                     "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
                                  "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
 
@@ -583,6 +591,7 @@ def crear_app(cfg=None, reloj=time.time):
                 salida.append({
                     "id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado,
                     "usuario_id": persona.id, "nombre": persona.nombre, "correo": persona.correo,
+                    "telefono": persona.telefono,
                     "membresia_id": membresia.id if membresia else None,
                     "activa": membresia.activa if membresia else False,
                     "seudonimizada": persona.seudonimizado_ts is not None,
@@ -628,6 +637,8 @@ def crear_app(cfg=None, reloj=time.time):
                     raise HTTPException(422, "Indique el nombre corregido")
                 persona.nombre = nombre
                 persona.correo = (datos.correo or "").strip() or None
+                if datos.telefono is not None:
+                    persona.telefono = normalizar_telefono(datos.telefono)
                 texto = f"Rectificación aplicada en la solicitud {solicitud.id} para la persona N.º {persona.id}"
             elif solicitud.tipo == "supresion":
                 if not membresia:
@@ -683,7 +694,8 @@ def crear_app(cfg=None, reloj=time.time):
 
     def miembro_dict(m, persona):
         return {"id": m.id, "nombre": persona.nombre, "rol": m.rol, "rol_texto": servicio.ROLES_TXT[m.rol],
-                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta}
+                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta,
+                "telefono": persona.telefono}
 
     @app.get("/api/miembros")
     def miembros(request: Request):
@@ -706,7 +718,9 @@ def crear_app(cfg=None, reloj=time.time):
             if datos.rol == "encargado" and datos.turno is None:
                 raise HTTPException(422, "Indique el turno del encargado")
             clave = secrets.token_urlsafe(24)
-            persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None, consent_wa=False,
+            telefono = normalizar_telefono(datos.telefono)
+            persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None,
+                              telefono=telefono, consent_wa=False,
                               key_hash=servicio.sha(clave))
             db.add(persona)
             db.flush()
@@ -735,6 +749,53 @@ def crear_app(cfg=None, reloj=time.time):
     def verificar_reporte(datos: TextoIn):
         """Abierto a cualquiera: solo comprueba el hash de un archivo, no entrega ni guarda datos."""
         return servicio.verificar_reporte(datos.texto)
+
+    @app.post("/api/miembros/{membresia_id}/telefono")
+    def actualizar_telefono_miembro(membresia_id: int, datos: TelefonoIn, request: Request):
+        telefono = normalizar_telefono(datos.telefono)
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            dueno = usuario_de(db, request, ["dueno"])
+            membresia = db.get(Membresia, membresia_id)
+            if not membresia or membresia.local_id != dueno.local_id:
+                raise HTTPException(404, "Persona no encontrada")
+            persona = db.get(Usuario, membresia.usuario_id)
+            persona.telefono = telefono
+            accion = "actualizado" if telefono else "retirado"
+            servicio.registrar(db, "Datos personales",
+                               f"Teléfono {accion} para la persona N.º {persona.id} por el dueño",
+                               servicio.actor_usuario(dueno), ahora, dueno.local_id)
+            return miembro_dict(membresia, persona)
+
+    @app.post("/api/perfil/telefono")
+    def actualizar_mi_telefono(datos: TelefonoIn, request: Request):
+        telefono = normalizar_telefono(datos.telefono)
+        with escribir() as db:
+            u = usuario_de(db, request)
+            u.telefono = telefono
+            accion = "actualizado" if telefono else "retirado"
+            servicio.registrar(db, "Datos personales",
+                               f"Teléfono personal {accion} para la persona N.º {u.id}",
+                               servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+        return {"telefono": telefono}
+
+    def normalizar_telefono(valor):
+        """Normaliza teléfonos móviles chilenos a formato E.164 (+569XXXXXXXX)."""
+        texto = (valor or '').strip()
+        if not texto:
+            return None
+        limpio = ''.join(c for c in texto if c.isdigit())
+        if texto.startswith('+'):
+            limpio = '+' + limpio
+        elif texto.startswith('56'):
+            limpio = '+' + limpio
+        elif limpio.startswith('9'):
+            limpio = '+56' + limpio
+        else:
+            limpio = '+' + limpio
+        if not re.fullmatch(r'\+569\d{8}', limpio):
+            raise HTTPException(422, 'Formato de teléfono no válido. Use +56912345678')
+        return limpio
 
     if cfg.dev:
         @app.post("/api/dev/tick")
