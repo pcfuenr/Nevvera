@@ -1,5 +1,5 @@
 const CLAVE = 'nevvera_clave';
-const S = {yo: null, estado: null, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
+const S = {yo: null, estado: null, solicitudes: [], mostrarMisDatos: false, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
            alertaId: null, det: null, lect: null, serieA: null, abierta: null,
            eqSel: null, lectE: null, serie: null, rango: 24,
            cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, csv: ''};
@@ -362,6 +362,7 @@ async function vAlertas() {
 // Local y cuenta
 async function vLocal() {
   const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno', e = S.estado;
+  S.solicitudes = solicitudesUnicas(await api('/derechos').catch(() => S.solicitudes));
   if (y.requiere_dos_pasos) return '<div class="angosto">' + pagina('Protege tu cuenta', 'Activa la verificación en dos pasos para administrar tu local.') + seguridadHtml(y) + '<button class="btn sec" onclick="salir()">Cerrar sesión</button></div>';
   let h = hdr() + pagina('Mi local', 'Cuenta, reglas de monitoreo y preferencias de avisos.') + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
@@ -389,22 +390,37 @@ async function guardarTol() {
   catch (e) { toast(e.message); }
 }
 const DERECHOS = {acceso: 'Acceso', rectificacion: 'Rectificación', supresion: 'Supresión', oposicion: 'Oposición'};
+let accesoEnCurso = false;
+function solicitudesUnicas(items) {
+  const tipos = new Set();
+  return [...items].sort((a, b) => b.id - a.id).filter(q => {
+    if (q.tipo === 'acceso' || tipos.has(q.tipo)) return false;
+    tipos.add(q.tipo);
+    return true;
+  });
+}
 function misDatosHtml() {
   const d = S.misDatos;
+  const solicitudes = S.solicitudes.filter(q => q.tipo !== 'acceso');
   let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora.</p>';
-  if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
-    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.') +
-    blk('Mis solicitudes', d.solicitudes.map(q => DERECHOS[q.tipo] + ' (' + q.estado + ')').join(', ') + '.');
+  if (d && S.mostrarMisDatos) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
+    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
+  h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + q.estado + ')').join(', ') + '.' : 'Sin solicitudes registradas.');
   return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
-    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">' + (t === 'acceso' ? 'Ver mis datos' : 'Pedir ' + DERECHOS[t].toLowerCase()) + '</button>').join('') + '</div></div>';
+    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">' + (t === 'acceso' ? (S.mostrarMisDatos ? 'Ocultar mis datos' : 'Ver mis datos') : 'Pedir ' + DERECHOS[t].toLowerCase()) + '</button>').join('') + '</div></div>';
 }
 async function pedirDerecho(tipo) {
+  if (tipo === 'acceso' && S.misDatos) { S.mostrarMisDatos = !S.mostrarMisDatos; render(); return; }
+  if (tipo === 'acceso' && accesoEnCurso) { toast('Ya estamos consultando tus datos'); return; }
+  if (tipo === 'acceso') accesoEnCurso = true;
   try {
     const r = await api('/derechos', {method: 'POST', body: JSON.stringify({tipo})});
-    if (r.datos) S.misDatos = r.datos;
+    if (r.datos) { S.misDatos = r.datos; S.solicitudes = solicitudesUnicas(r.datos.solicitudes); S.mostrarMisDatos = true; }
+    else S.solicitudes = solicitudesUnicas([{id: r.solicitud, tipo: r.tipo, estado: r.estado}, ...S.solicitudes]);
     toast(r.datos ? 'Estos son sus datos' : 'Solicitud de ' + DERECHOS[tipo].toLowerCase() + ' registrada');
     render();
   } catch (e) { toast(e.message); }
+  finally { if (tipo === 'acceso') accesoEnCurso = false; }
 }
 async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
 
