@@ -58,13 +58,13 @@ Decisiones:
 |---|---|---|---|
 | RNF-S-1 Autenticación | Credencial individual, 2FA del dueño, credencial única por nodo | Cumple | Claves aleatorias de 192 bits por persona, TOTP con bloqueo a los 5 intentos y sin reutilizar códigos, token por nodo |
 | RNF-S-2 Autorización | Tres roles, mínimo privilegio, 0 accesos a locales ajenos | Cumple | Matriz de la sección 2, ahora por membresía |
-| RNF-S-3 Protección en tránsito y en reposo | TLS 1.2 o más y AES-256 | Parcial | TLS con Caddy pero con certificado de desarrollo. Respaldos con AES-256-GCM. Falta cifrar el disco del servidor (ver `respaldos.md`) |
+| RNF-S-3 Protección en tránsito y en reposo | TLS 1.2 o más y AES-256 | Parcial | TLS con Caddy pero con certificado de desarrollo. Respaldos y secretos TOTP con AES-256-GCM. Falta cifrar el disco del servidor (ver `respaldos.md`) |
 | RNF-S-4 Auditoría | 100% de las acciones críticas, solo agregar | Cumple | Bitácora encadenada SHA-256 con sesiones, accesos denegados, configuración, acciones, consentimientos, accesos otorgados y revocados, y seudonimizaciones |
 
-Dos diferencias con el texto del E1 que hay que declarar en el informe:
+Diferencias con el texto del E1 que hay que declarar en el informe:
 
 1. El E1 dice "contraseñas con bcrypt o Argon2". El MVP no usa contraseñas elegidas por personas sino claves aleatorias de 192 bits generadas por el sistema, y las guarda con SHA-256. Para una clave aleatoria de ese largo SHA-256 es suficiente, porque no se puede adivinar por diccionario. Si en el futuro las personas eligen su contraseña, hay que pasar a Argon2.
-2. El secreto TOTP se cifra con Fernet, que usa AES-128 y no AES-256. Es un cifrado autenticado adecuado, pero no es lo que dice el texto. O se corrige el texto o se cambia a AES-256-GCM.
+2. Resuelto: el secreto TOTP se cifraba con Fernet (AES-128). Desde la migración 0007 se cifra con AES-256-GCM, con una clave derivada por HKDF-SHA256 del archivo de clave que está fuera de la base, y la migración volvió a cifrar los secretos existentes (`nevvera/seguridad.py`, `test_coherencia_e1.py`, `test_migraciones.py`).
 
 ## 4. Derechos de los titulares
 
