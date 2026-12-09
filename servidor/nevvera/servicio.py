@@ -345,8 +345,14 @@ def seguir_excursion(db, cfg, canales, nodo, ahora):
         notificar(db, cfg, canales, a, eq, "persistencia", ahora)
 
 
+def vigilado(equipo):
+    return equipo.pausado_ts is None and equipo.baja_ts is None
+
+
 def evaluar(db, cfg, canales, equipo, ahora):
     """Revisa un equipo después de recibir lecturas. Solo alerta con datos recientes, no con historial."""
+    if not vigilado(equipo):
+        return []
     nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id)).first()
     if nodo:
         cerrar_silencio_recuperado(db, cfg, nodo, ahora)
@@ -355,8 +361,10 @@ def evaluar(db, cfg, canales, equipo, ahora):
     if not nodo or not reciente(cfg, nodo.ultima_ts, ahora):
         return []
     creadas = []
-    ult = [(r[0], r[1]) for r in db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
-                                           .order_by(Lectura.ts.desc()).limit(400)).all()]
+    # Lo que pasó durante una pausa no cuenta para la excursión.
+    ult = [(r[0], r[1]) for r in db.execute(select(Lectura.ts, Lectura.temp).where(
+        Lectura.nodo_id == nodo.id, Lectura.ts >= (equipo.vigilar_desde or 0))
+        .order_by(Lectura.ts.desc()).limit(400)).all()]
     dur = deteccion.duracion_excursion(ult, equipo.limite_c)
     # Exige una lectura sobre el límite: con tolerancia 0, dur = 0 también vale para una lectura normal.
     if ult and ult[0][1] > equipo.limite_c and dur >= equipo.tolerancia_min * 60 \
@@ -398,13 +406,18 @@ def tick(db, cfg, canales, ahora):
     """Vigilante. Crea alertas por silencio de un nodo y escala las alertas sin confirmar."""
     nuevas = []
     for nodo in db.scalars(select(Nodo).where(Nodo.activo.is_(True))).all():
+        eq = db.get(Equipo, nodo.equipo_id)
+        if not vigilado(eq):
+            continue
         cerrar_silencio_recuperado(db, cfg, nodo, ahora)
         seguir_excursion(db, cfg, canales, nodo, ahora)
         seguir_deriva(db, cfg, nodo, ahora)
-        if nodo.ultimo_contacto is None or ahora - nodo.ultimo_contacto < cfg.silencio_min * 60:
+        if nodo.ultimo_contacto is None:
             continue
-        eq = db.get(Equipo, nodo.equipo_id)
-        if not _abierta(db, eq.id, "sin_datos") and not _hay_alerta_desde(db, eq.id, "sin_datos", nodo.ultimo_contacto):
+        desde = max(nodo.ultimo_contacto, eq.vigilar_desde or 0)      # al reanudar se espera de nuevo el plazo completo
+        if ahora - desde < cfg.silencio_min * 60:
+            continue
+        if not _abierta(db, eq.id, "sin_datos") and not _hay_alerta_desde(db, eq.id, "sin_datos", desde):
             msg = f"{eq.nombre} no reporta hace {(ahora - nodo.ultimo_contacto) // 60}min. Puede ser un corte de luz o de WiFi."
             nuevas.append(_crear_alerta(db, cfg, canales, eq, "sin_datos", msg, ahora))
     for a in db.scalars(select(Alerta).where(Alerta.estado == "abierta",
@@ -464,6 +477,45 @@ def confirmar(db, alerta, usuario, causa, acciones, ahora, nota=None):
               actor_usuario(usuario), ahora, usuario.local_id)
 
 
+# Pausa y baja de equipos
+
+def _cerrar_alertas(db, equipo, motivo, ahora):
+    """Cierra las alertas abiertas sin decir que el equipo se recuperó. Conserva la acción si ya se registró."""
+    for a in db.scalars(select(Alerta).where(Alerta.equipo_id == equipo.id, Alerta.estado == "abierta")
+                        .order_by(Alerta.id)).all():
+        a.estado, a.resuelta_ts = "cerrada", ahora
+        a.causa = a.causa or motivo
+        registrar(db, "Cierre", f"Alerta {a.id} cerrada sin verificar recuperación. {motivo}: {equipo.nombre}.",
+                  "Sistema", ahora, equipo.local_id)
+
+
+def pausar(db, equipo, usuario, ahora):
+    """Deja de vigilar el equipo (RF-3). Sus lecturas se siguen guardando. Repetirlo no cambia nada."""
+    if equipo.pausado_ts is not None:
+        return
+    equipo.pausado_ts = ahora
+    registrar(db, "Configuración", f"Equipo {equipo.id} pausado: {equipo.nombre}", actor_usuario(usuario), ahora, equipo.local_id)
+    _cerrar_alertas(db, equipo, "Equipo pausado", ahora)
+
+
+def reanudar(db, equipo, usuario, ahora):
+    """Vuelve a vigilar desde ahora: lo que pasó durante la pausa no genera alertas."""
+    if equipo.pausado_ts is None:
+        return
+    equipo.pausado_ts, equipo.vigilar_desde = None, ahora
+    equipo.cusum_desde = ahora // 3600 + 1
+    registrar(db, "Configuración", f"Equipo {equipo.id} reanudado: {equipo.nombre}", actor_usuario(usuario), ahora, equipo.local_id)
+
+
+def dar_de_baja(db, equipo, usuario, ahora):
+    """Saca el equipo del panel e invalida el token de su nodo. La historia queda para los reportes."""
+    equipo.baja_ts = ahora
+    for nodo in db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id)).all():
+        nodo.activo = False
+    registrar(db, "Configuración", f"Equipo {equipo.id} eliminado: {equipo.nombre}", actor_usuario(usuario), ahora, equipo.local_id)
+    _cerrar_alertas(db, equipo, "Equipo eliminado", ahora)
+
+
 # Consultas para el panel
 
 def alerta_dict(a, equipo, cfg, ahora):
@@ -509,7 +561,8 @@ def lecturas_recientes(db, equipo, ahora, minutos):
 
 def estado_equipos(db, cfg, local_id, ahora):
     salida = []
-    for eq in db.scalars(select(Equipo).where(Equipo.local_id == local_id).order_by(Equipo.id)).all():
+    for eq in db.scalars(select(Equipo).where(Equipo.local_id == local_id, Equipo.baja_ts.is_(None))
+                         .order_by(Equipo.id)).all():
         nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == eq.id)).first()
         ult = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
                          .order_by(Lectura.ts.desc()).limit(1)).first() if nodo else None
@@ -523,8 +576,10 @@ def estado_equipos(db, cfg, local_id, ahora):
         hace = ahora - nodo.ultima_ts if nodo and nodo.ultima_ts else None
         contacto = ahora - nodo.ultimo_contacto if nodo and nodo.ultimo_contacto else None
         sobre_desde = None
-        if ult and ult[1] > eq.limite_c:            # desde cuándo está sobre el límite sin bajar
-            rec = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id)
+        if ult and ult[1] > eq.limite_c and vigilado(eq) and ult[0] >= (eq.vigilar_desde or 0):
+            # desde cuándo está sobre el límite sin bajar
+            rec = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id,
+                                                                    Lectura.ts >= (eq.vigilar_desde or 0))
                              .order_by(Lectura.ts.desc()).limit(400)).all()
             sobre_desde = ult[0] - deteccion.duracion_excursion([(r[0], r[1]) for r in rec], eq.limite_c)
         pend_dia = None
@@ -535,7 +590,7 @@ def estado_equipos(db, cfg, local_id, ahora):
         salida.append({"id": eq.id, "nombre": eq.nombre, "limite_c": eq.limite_c, "tolerancia_min": eq.tolerancia_min,
                        "temp": ult[1] if ult else None, "ts": ult[0] if ult else None, "estado": estado,
                        "alerta_id": alerta.id if alerta else None, "accion_ts": alerta.accion_ts if alerta else None, "ultima_hace_s": hace,
-                       "tipo": eq.tipo,
+                       "tipo": eq.tipo, "pausado": eq.pausado_ts is not None,
                        "lectura_vigente": hace is not None and 0 <= hace < cfg.silencio_min * 60,
                        "vigencia_s": cfg.silencio_min * 60,
                        "reportando": contacto is not None and 0 <= contacto < cfg.silencio_min * 60,

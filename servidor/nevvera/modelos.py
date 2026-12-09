@@ -34,6 +34,9 @@ class Equipo(Base):
     limite_c: Mapped[float] = mapped_column(Float)
     tolerancia_min: Mapped[int] = mapped_column(Integer, default=15)
     cusum_desde: Mapped[int] = mapped_column(BigInteger, default=0)   # hora desde la que se reinicia la suma
+    pausado_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)      # en pausa desde: guarda lecturas, no alerta
+    vigilar_desde: Mapped[int] = mapped_column(BigInteger, nullable=True)   # última vez que se reanudó
+    baja_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)         # eliminado del panel, la historia se conserva
 
 
 class Nodo(Base):
