@@ -1,8 +1,12 @@
 // Buffer circular de lecturas para el nodo. Guarda hasta N lecturas y, si se llena, pisa las más viejas.
-// Con N = 2880 y una lectura cada 30s son 24h de respaldo. Es C++ puro, sin Arduino, así se prueba en el PC.
+// Con una lectura cada 30 s, 2880 son 24 h justas. Es C++ puro, sin Arduino, así se prueba en el PC.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+
+// 24 h más 10 min de margen: con 2880 justas, en un corte de 24 h la lectura que se toma al volver la red pisaba
+// la más vieja (RNF-D-2 pide 0 pérdidas hasta 24 h). Son 200 bytes más de RAM.
+static const size_t CAPACIDAD_BUFFER = 2900;
 
 struct Lectura {
   uint32_t seq;      // ts / 30, único por nodo y estable si el nodo se reinicia
