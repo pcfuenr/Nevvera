@@ -129,7 +129,7 @@ def crear_app(cfg=None, reloj=time.time):
             conn.execute("PRAGMA synchronous=NORMAL")
     else:
         engine = create_engine(cfg.database_url, pool_size=10, pool_pre_ping=True)
-    migrar(engine)          # migraciones de Alembic pendientes, ver docs/migraciones.md
+    migrar(engine, secret_key_file=cfg.secret_key_file)          # migraciones de Alembic pendientes, ver docs/migraciones.md
 
     escritura = threading.RLock()       # un solo escritor a la vez, el MVP corre con 1 proceso
     canales = crear_canales(cfg)
@@ -279,7 +279,7 @@ def crear_app(cfg=None, reloj=time.time):
             if u.totp_secret:
                 raise HTTPException(409, 'La verificación ya está activada')
             secret = pyotp.random_base32()
-            u.totp_pending = seguridad.cifrador(cfg).encrypt(secret.encode()).decode()
+            u.totp_pending = seguridad.cifrar(cfg, secret)
             u.totp_pending_ts = int(app.state.reloj())
             uri = pyotp.TOTP(secret).provisioning_uri(name=u.nombre, issuer_name='Nevvera')
             # QR como SVG generado aquí: el panel no carga bibliotecas externas y el secreto no sale a terceros

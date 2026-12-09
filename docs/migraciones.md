@@ -14,6 +14,7 @@ Cierra el pendiente A7. Antes, `migrar()` solo agregaba columnas que admiten nul
 | `0002_membresia` | Crea `membresia` (usuario, local, rol, turno, activa, desde, hasta). Copia el rol y el turno de cada usuario a una membresía activa en su local y después borra `local_id`, `rol` y `turno` de `usuario`. Agrega `local_id` a `sesion_acceso`. |
 | `0003_seudonimizacion` | Agrega `usuario.seudonimizado_ts`, la hora en que se quitaron los datos de una persona dada de baja. |
 | `0006_pausa_y_baja_de_equipos` | Agrega a `equipo` las columnas `pausado_ts`, `vigilar_desde` y `baja_ts`, todas opcionales, para pausar y eliminar equipos sin perder su historia. |
+| `0007_totp_aes256` | No cambia el esquema: vuelve a cifrar `usuario.totp_secret` y `totp_pending` de Fernet (AES-128) a AES-256-GCM. Necesita el archivo de clave (`NEVVERA_SECRET_KEY_FILE`); si hay secretos y no lo encuentra, falla sin cambiar nada. La bajada los deja otra vez en Fernet. |
 
 ## Qué casos están probados
 
