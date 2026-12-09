@@ -230,3 +230,38 @@ def test_la_retencion_borra_lecturas_de_mas_de_12_meses_y_deja_la_media_horaria(
         assert db.get(SesionAcceso, "x" * 64) is None
         assert any("Retención" in e.texto for e in db.scalars(select(Evento)))
     assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"]
+
+
+def test_el_aviso_de_privacidad_se_pide_una_vez_y_se_guarda(env):
+    h = env.usuario()
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is True
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert r.json()["aceptada"] is True
+
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is False
+    assert yo["privacidad_version"] == "1.0"
+
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert persona.privacidad_aceptada_ts == env.t
+        assert persona.privacidad_version == "1.0"
+    bit = env.c.get("/api/bitacora", headers=h).json()
+    assert bit[0]["texto"] == "Aviso de privacidad versión 1.0 aceptado"
+
+
+def test_el_aviso_de_privacidad_requiere_version_actual(env):
+    h = env.usuario()
+    assert env.c.post("/api/privacidad/aceptar", headers=h,
+                      json={"version": "2.0"}).status_code == 422
+
+    env.c.post("/api/privacidad/aceptar", headers=h,
+               json={"version": "1.0"})
+    with env.db() as db:
+        db.get(Usuario, 2).privacidad_version = "0.9"
+        db.commit()
+    assert env.c.get("/api/yo", headers=h).json()["privacidad_requerida"] is True
