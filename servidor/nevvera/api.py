@@ -345,9 +345,12 @@ def crear_app(cfg=None, reloj=time.time):
             if any(l.ts > ahora + cfg.desfase_max_s for l in lote.lecturas):
                 raise HTTPException(422, "Hay lecturas con hora en el futuro")
             aceptadas, duplicadas = servicio.ingerir(db, nodo, [l.model_dump() for l in lote.lecturas], ahora)
-            nuevas = servicio.evaluar(db, cfg, canales, db.get(Equipo, nodo.equipo_id), ahora)
+            equipo = db.get(Equipo, nodo.equipo_id)
+            nuevas = servicio.evaluar(db, cfg, canales, equipo, ahora)
             ids = [a.id for a in nuevas]
-        return {"aceptadas": aceptadas, "duplicadas": duplicadas, "alertas_nuevas": ids}
+            # La regla vigente va en la respuesta para que la alarma local de la placa siga lo que se cambie en el panel.
+            regla = {"limite_c": equipo.limite_c, "tolerancia_min": equipo.tolerancia_min}
+        return {"aceptadas": aceptadas, "duplicadas": duplicadas, "alertas_nuevas": ids, "regla": regla}
 
     @app.get("/api/yo")
     def yo(request: Request):
