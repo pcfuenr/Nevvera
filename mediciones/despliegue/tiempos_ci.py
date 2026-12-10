@@ -34,8 +34,9 @@ def gh(*args, intentos=3):
 
 
 def segundos(desde, hasta):
-    f = lambda t: datetime.fromisoformat(t.replace("Z", "+00:00"))
-    return (f(hasta) - f(desde)).total_seconds()
+    inicio = datetime.fromisoformat(desde.replace("Z", "+00:00"))
+    fin = datetime.fromisoformat(hasta.replace("Z", "+00:00"))
+    return (fin - inicio).total_seconds()
 
 
 def despliegues(limite):

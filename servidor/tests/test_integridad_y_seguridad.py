@@ -1,6 +1,5 @@
 """Pruebas de la bitácora encadenada, el reporte, los roles y el aislamiento entre locales."""
 import hashlib
-import time
 
 from sqlalchemy import select
 
