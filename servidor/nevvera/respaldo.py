@@ -14,9 +14,15 @@ Uso (ver docs/respaldos.md):
     python -m nevvera.respaldo verificar --archivo respaldos/nevvera-...enc --clave respaldo.key
     python -m nevvera.respaldo restaurar --archivo respaldos/nevvera-...enc --clave respaldo.key --url URL
     python -m nevvera.respaldo ciclo --url URL --clave respaldo.key --dir respaldos --cada 86400 --conservar 14
+    python -m nevvera.respaldo subir --archivo respaldos/nevvera-...enc --destino URL_CONTENEDOR_CON_SAS
+
+Copia fuera del servidor: con NEVVERA_BACKUP_SUBIR_URL (la URL de un contenedor de Azure Blob Storage con un token
+SAS que solo permite crear y escribir), `crear` y `ciclo` suben cada respaldo recién creado. Va cifrado, así que el
+proveedor no puede leerlo. La URL lleva el token: nunca se imprime completa.
 """
 import argparse
 import base64
+import hashlib
 import os
 import secrets
 import sqlite3
@@ -25,6 +31,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -187,6 +195,42 @@ def rotar(directorio, conservar):
     return sobran
 
 
+def _sin_token(url):
+    """La URL sin el token SAS, para los mensajes."""
+    return url.split("?", 1)[0]
+
+
+def subir(archivo, destino, intentos=3, espera_s=5, timeout_s=300):
+    """Sube el respaldo como blob al contenedor de Azure `destino` (URL con token SAS). Devuelve la URL del blob sin
+    el token. Manda el MD5 para que Azure rechace un archivo que llegó distinto. Reintenta ante errores de red o 5xx."""
+    archivo = Path(archivo)
+    base, _, token = destino.partition("?")
+    url = f"{base.rstrip('/')}/{archivo.name}" + (f"?{token}" if token else "")
+    md5 = hashlib.md5()
+    with open(archivo, "rb") as f:
+        for trozo in iter(lambda: f.read(BLOQUE), b""):
+            md5.update(trozo)
+    cabeceras = {"x-ms-blob-type": "BlockBlob", "x-ms-version": "2023-11-03",
+                 "Content-Type": "application/octet-stream", "Content-Length": str(archivo.stat().st_size),
+                 "Content-MD5": base64.b64encode(md5.digest()).decode()}
+    ultimo = None
+    for i in range(intentos):
+        try:
+            with open(archivo, "rb") as f:
+                req = urllib.request.Request(url, data=f, method="PUT", headers=cabeceras)
+                with urllib.request.urlopen(req, timeout=timeout_s):
+                    return _sin_token(url)
+        except urllib.error.HTTPError as e:
+            ultimo = f"HTTP {e.code}"
+            if e.code < 500:                       # permiso, token vencido o MD5 distinto: reintentar no sirve
+                break
+        except (urllib.error.URLError, OSError) as e:
+            ultimo = type(e).__name__ + (f": {e.reason}" if isinstance(e, urllib.error.URLError) else "")
+        if i + 1 < intentos:
+            time.sleep(espera_s * (i + 1))
+    raise RuntimeError(f"no se pudo subir {archivo.name} a {_sin_token(url)} ({ultimo})")
+
+
 def verificar(archivo, clave):
     """Descifra todo sin escribir nada. Devuelve los bytes en claro; falla si el respaldo no es íntegro."""
     with open(archivo, "rb") as entrada:
@@ -231,8 +275,13 @@ def principal(argv=None):
         p.add_argument("--clave", default=os.getenv("NEVVERA_BACKUP_KEY_FILE"))
         p.add_argument("--dir", default=os.getenv("NEVVERA_BACKUP_DIR", "respaldos"))
         p.add_argument("--conservar", type=int, default=int(os.getenv("NEVVERA_BACKUP_CONSERVAR", "14")))
+        p.add_argument("--subir", default=os.getenv("NEVVERA_BACKUP_SUBIR_URL") or None,
+                       help="URL del contenedor de Azure con token SAS (o NEVVERA_BACKUP_SUBIR_URL)")
         if nombre == "ciclo":
             p.add_argument("--cada", type=int, default=int(os.getenv("NEVVERA_BACKUP_CADA_S", "86400")))
+    p = sub.add_parser("subir")
+    p.add_argument("--archivo", required=True)
+    p.add_argument("--destino", default=os.getenv("NEVVERA_BACKUP_SUBIR_URL"))
     p = sub.add_parser("verificar")
     p.add_argument("--archivo", required=True)
     p.add_argument("--clave", default=os.getenv("NEVVERA_BACKUP_KEY_FILE"))
@@ -242,6 +291,15 @@ def principal(argv=None):
     p.add_argument("--url", default=os.getenv("DATABASE_URL"))
     a = ap.parse_args(argv)
 
+    if a.orden == "subir":
+        if not a.destino:
+            ap.error("falta --destino o NEVVERA_BACKUP_SUBIR_URL")
+        try:
+            print(f"Subido a {subir(a.archivo, a.destino)}")
+        except RuntimeError as e:
+            print(f"Copia externa fallida: {e}", file=sys.stderr)
+            return 1
+        return 0
     if a.orden == "clave":
         generar_clave(a.ruta)
         print(f"Clave creada en {a.ruta}. Guarde una copia FUERA del servidor: sin ella los respaldos no se pueden abrir.")
@@ -251,7 +309,10 @@ def principal(argv=None):
     clave = leer_clave(a.clave)
     try:
         if a.orden == "crear":
-            print(crear(a.url, clave, a.dir, a.conservar))
+            archivo = crear(a.url, clave, a.dir, a.conservar)
+            print(archivo)
+            if a.subir:
+                print(f"Subido a {subir(archivo, a.subir)}")
         elif a.orden == "verificar":
             print(f"Íntegro: {verificar(a.archivo, clave)} bytes en claro")
         elif a.orden == "restaurar":
@@ -260,8 +321,11 @@ def principal(argv=None):
         elif a.orden == "ciclo":
             while True:
                 try:
-                    print(crear(a.url, clave, a.dir, a.conservar), flush=True)
-                except Exception as e:       # un respaldo fallido no detiene los siguientes
+                    archivo = crear(a.url, clave, a.dir, a.conservar)
+                    print(archivo, flush=True)
+                    if a.subir:
+                        print(f"Subido a {subir(archivo, a.subir)}", flush=True)
+                except Exception as e:       # un respaldo o una copia fallida no detiene los siguientes
                     print(f"respaldo fallido: {e}", file=sys.stderr, flush=True)
                 time.sleep(a.cada)
     except RespaldoInvalido as e:
