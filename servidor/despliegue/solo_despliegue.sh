@@ -7,6 +7,10 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
   "git-receive-pack 'nevvera.git'")
     exec git-receive-pack "$HOME/nevvera.git" ;;
   desplegar)
+    # Un despliegue a la vez: comparte el candado con mediciones/despliegue/medir_reversa.sh. Si hay una medición
+    # en curso, espera a que termine (como máximo 15 min) en vez de desplegar encima.
+    exec 9>"$HOME/despliegue.lock"
+    flock -w 900 9 || { echo "Otro despliegue o medición tiene el candado hace 15 min" >&2; exit 1; }
     cd "$HOME/nevvera"
     anterior=$(git rev-parse HEAD)
     git fetch -q origin

@@ -1,26 +1,26 @@
-Despliegues reales en el VPS desde el CI de GitHub (RNF-P-3, meta <= 15 min).
-18 despliegues entre 2026-11-16 y 2026-12-10, 0 con reversa.
+Despliegues reales en el VPS desde el CI de GitHub (RNF-P-3, meta <= 15 min). Generado el 10/12/2026 00:34.
+18 despliegues entre 2026-11-16 y 2026-12-10, 0 fallidos (el job terminó en error: push, ssh o reversa) y 1 con reintento del CI (se cuenta desde que partió el reintento).
 
 Job desplegar (push al VPS, reconstrucción y /api/salud): mediana 30 s, máximo 116 s
-Desde el push a main hasta que responde (pruebas incluidas): mediana 2.6 min, máximo 11.8 min
+Desde el push a main hasta que responde (pruebas incluidas): mediana 2.5 min, máximo 3.3 min
 Resultado: CUMPLE la meta de despliegue.
 
-commit   job    total  resultado  título
-3b50674    22 s   2.7 min  success    Merge pull request #88 from pcfuenr/T-B12-pruebas-panel
-06fa7a4    21 s   2.5 min  success    Merge pull request #87 from pcfuenr/T-B7-limite-sincronizado
-89e08b2    11 s   2.0 min  success    Merge pull request #86 from pcfuenr/T-B2-cortes-wifi
-8fe0832    11 s   2.5 min  success    Merge pull request #85 from pcfuenr/T-B6-lote-rechazado
-9308b47    23 s   2.2 min  success    Merge pull request #84 from pcfuenr/T-B8-ciclo-30s
-251a03c    38 s   2.4 min  success    Merge pull request #78 from pcfuenr/t-n4-rotacion-registros
-f12590f    51 s   3.0 min  success    Merge pull request #77 from pcfuenr/t-n3-totp-aes256
-96b4b0a    58 s   3.1 min  success    Merge pull request #75 from pcfuenr/t-n5-ver-mis-datos
-c1b85c0    55 s   3.0 min  success    Merge pull request #74 from pcfuenr/t-n1-recuperar-acceso
-b4d166d    39 s   2.7 min  success    Merge pull request #73 from pcfuenr/T-T6-pausar-equipos
-5692ddb    59 s   2.8 min  success    Merge pull request #17 from pcfuenr/esp32
-2468fcd    92 s   3.3 min  success    Merge pull request #16 from pcfuenr/botones_solicitudes
-27163fd   116 s   3.3 min  success    Fix: Implementar toggle de visualización de datos personales y mostra…
-fd719bd    26 s   1.8 min  success    Evita la alerta de excursión con la temperatura en rango y tolerancia 
-582e194    27 s   1.9 min  success    Permite activar WhatsApp y SMS por separado en producción
-a58b4d6    28 s   2.0 min  success    Evita la deriva falsa tras una excursión y en el simulador
-963c277    21 s   1.7 min  success    Despliega en el VPS desde el CI con cada push a main
-9bfb7e2    31 s  11.8 min  success    Despliega en el VPS desde el CI con cada push a main
+commit   job    total     intento  resultado  título
+3b50674    22 s   2.7 min        1  success    Merge pull request #88 from pcfuenr/T-B12-pruebas-panel
+06fa7a4    21 s   2.5 min        1  success    Merge pull request #87 from pcfuenr/T-B7-limite-sincronizado
+89e08b2    11 s   2.0 min        1  success    Merge pull request #86 from pcfuenr/T-B2-cortes-wifi
+8fe0832    11 s   2.5 min        1  success    Merge pull request #85 from pcfuenr/T-B6-lote-rechazado
+9308b47    23 s   2.2 min        1  success    Merge pull request #84 from pcfuenr/T-B8-ciclo-30s
+251a03c    38 s   2.4 min        1  success    Merge pull request #78 from pcfuenr/t-n4-rotacion-registros
+f12590f    51 s   3.0 min        1  success    Merge pull request #77 from pcfuenr/t-n3-totp-aes256
+96b4b0a    58 s   3.1 min        1  success    Merge pull request #75 from pcfuenr/t-n5-ver-mis-datos
+c1b85c0    55 s   3.0 min        1  success    Merge pull request #74 from pcfuenr/t-n1-recuperar-acceso
+b4d166d    39 s   2.7 min        1  success    Merge pull request #73 from pcfuenr/T-T6-pausar-equipos
+5692ddb    59 s   2.8 min        1  success    Merge pull request #17 from pcfuenr/esp32
+2468fcd    92 s   3.3 min        1  success    Merge pull request #16 from pcfuenr/botones_solicitudes
+27163fd   116 s   3.3 min        1  success    Fix: Implementar toggle de visualización de datos personales y mostra…
+fd719bd    26 s   1.8 min        1  success    Evita la alerta de excursión con la temperatura en rango y tolerancia 
+582e194    27 s   1.9 min        1  success    Permite activar WhatsApp y SMS por separado en producción
+a58b4d6    28 s   2.0 min        1  success    Evita la deriva falsa tras una excursión y en el simulador
+963c277    21 s   1.7 min        1  success    Despliega en el VPS desde el CI con cada push a main
+9bfb7e2    31 s   0.6 min        4  success    Despliega en el VPS desde el CI con cada push a main
