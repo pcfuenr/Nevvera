@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // 24 h más 10 min de margen: con 2880 justas, en un corte de 24 h la lectura que se toma al volver la red pisaba
-// la más vieja (RNF-D-2 pide 0 pérdidas hasta 24 h). Son 200 bytes más de RAM.
+// la más vieja (RNF-D-2 pide 0 pérdidas hasta 24 h). Son unos 240 bytes más de RAM.
 static const size_t CAPACIDAD_BUFFER = 2900;
 
 struct Lectura {
