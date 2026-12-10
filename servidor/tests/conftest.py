@@ -7,7 +7,6 @@ import sys
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -74,7 +73,7 @@ class Entorno:
         if not os.path.exists(ruta):
             return []
         with open(ruta, encoding="utf-8") as f:
-            return [json.loads(l) for l in f]
+            return [json.loads(linea) for linea in f]
 
     def db(self):
         return Session(self.app.state.engine)
