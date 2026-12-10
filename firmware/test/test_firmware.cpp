@@ -4,6 +4,7 @@
 #include "../nevvera_nodo/buffer_circular.h"
 #include "../nevvera_nodo/alarma_local.h"
 #include "../nevvera_nodo/lectura_sensor.h"
+#include "../nevvera_nodo/ciclo.h"
 
 static Lectura lect(uint32_t ts, int16_t c) { return Lectura{ts / 30, ts, c}; }
 
@@ -100,6 +101,42 @@ static void test_dht11_rechaza_nan_y_valores_fuera_de_su_rango() {
   assert(a_centi(50.0f, RANGO_DHT11, &c) && c == 5000);
 }
 
+// Simula el loop() del nodo: cada vuelta dura 103 ms (delay(100) más lo demás) y cada medición tarda
+// `envio_ms` en conectar y enviar.
+static uint32_t mediciones_en_24h(uint32_t envio_ms, uint32_t* atraso_max_ms) {
+  uint32_t marca = 0 - 30000u, n = 0;
+  *atraso_max_ms = 0;
+  for (uint32_t t = 0; t < 86400000u; t += 103) {
+    if (!toca_medir(t, &marca, 30000)) continue;
+    uint32_t atraso = t - n * 30000u;          // cuánto se corrió respecto del ciclo ideal
+    if (atraso > *atraso_max_ms) *atraso_max_ms = atraso;
+    n++;
+    t += envio_ms;
+  }
+  return n;
+}
+
+static void test_envios_lentos_no_acumulan_atraso() {
+  uint32_t atraso;
+  // Antes la marca se tomaba al medir: cada ciclo se corría hasta una vuelta del loop y se saltaban ~5 al día.
+  assert(mediciones_en_24h(0, &atraso) == 2880 && atraso < 103);
+  assert(mediciones_en_24h(4123, &atraso) == 2880 && atraso < 103);
+}
+
+static void test_un_atraso_grande_no_dispara_mediciones_seguidas() {
+  uint32_t marca = 0;
+  assert(toca_medir(95000, &marca, 30000) && marca == 95000);   // un envío de 95 s: se resincroniza
+  assert(!toca_medir(95100, &marca, 30000));                    // no mide de nuevo para ponerse al día
+  assert(!toca_medir(124900, &marca, 30000));
+  assert(toca_medir(125000, &marca, 30000) && marca == 125000);
+}
+
+static void test_ciclo_aguanta_la_vuelta_de_millis() {
+  uint32_t marca = 0xFFFFFFFFu - 10000;                         // millis() vuelve a 0 cada ~49 días
+  assert(!toca_medir(marca + 29999, &marca, 30000));
+  assert(toca_medir(marca + 30050, &marca, 30000) && marca == 0xFFFFFFFFu - 10000 + 30000);
+}
+
 int main() {
   test_24h_caben_en_2880();
   test_lleno_pisa_la_mas_vieja_y_cuenta_perdidas();
@@ -112,6 +149,9 @@ int main() {
   test_lectura_se_redondea_y_no_se_trunca();
   test_error_de_ds18b20_no_se_guarda();
   test_dht11_rechaza_nan_y_valores_fuera_de_su_rango();
-  printf("11 pruebas del firmware OK\n");
+  test_envios_lentos_no_acumulan_atraso();
+  test_un_atraso_grande_no_dispara_mediciones_seguidas();
+  test_ciclo_aguanta_la_vuelta_de_millis();
+  printf("14 pruebas del firmware OK\n");
   return 0;
 }

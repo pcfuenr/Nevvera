@@ -12,6 +12,7 @@
 #include "buffer_circular.h"
 #include "alarma_local.h"
 #include "lectura_sensor.h"
+#include "ciclo.h"
 #ifndef SERVIDOR_CA_PEM
 #error "Configure SERVIDOR_CA_PEM con la CA del servidor HTTPS en config.h"
 #endif
@@ -43,7 +44,6 @@ BufferCircular<2880> buffer;                             // 24h de respaldo
 AlarmaLocal alarma(LIMITE_CENTI, TOLERANCIA_S);
 static Lectura lote[LOTE_MAX];                           // fuera de la pila: son 6 KB y la de loop() tiene 8 KB
 uint32_t ultima_medicion_ms = 0;
-bool primera = true;
 
 void conectar() {
   if (WiFi.status() == WL_CONNECTED) return;
@@ -112,13 +112,12 @@ void setup() {
   iniciar_sensor();
   WiFi.mode(WIFI_STA);               // la conexión la hace el primer ciclo de loop()
   configTime(0, 0, "pool.ntp.org", "time.google.com");   // reloj en UTC
+  ultima_medicion_ms = millis() - PASO_S * 1000UL;        // la primera medición va de inmediato
 }
 
 void loop() {
-  // Una medición cada 30 s contados con millis(), así el tiempo que tarda el envío no corre el ciclo.
-  if (primera || millis() - ultima_medicion_ms >= PASO_S * 1000UL) {
-    primera = false;
-    ultima_medicion_ms = millis();
+  // Una medición cada 30 s contados con millis(); el tiempo que tarda el envío no corre el ciclo (ver ciclo.h).
+  if (toca_medir(millis(), &ultima_medicion_ms, PASO_S * 1000UL)) {
     conectar();
     medir();
     enviar_pendientes();
