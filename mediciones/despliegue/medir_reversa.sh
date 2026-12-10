@@ -114,7 +114,11 @@ sleep 3
   echo "2. Reversa manual (desplegar la versión previa de main) $manual"
   echo ""
   if [ $((t1 - t0)) -le 300 ] && [ $((t3 - t2)) -le 300 ] && [ $((t5 - t4)) -le 300 ]; then
-    echo "Resultado: CUMPLE la meta de reversa."
+    if [ "$t2" -eq 0 ]; then
+      echo "Resultado: CUMPLE la meta de reversa, solo para la automática (la manual no se midió)."
+    else
+      echo "Resultado: CUMPLE la meta de reversa."
+    fi
   else
     echo "Resultado: NO CUMPLE la meta de reversa."
   fi
