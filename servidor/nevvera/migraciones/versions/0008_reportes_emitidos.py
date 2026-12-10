@@ -1,4 +1,4 @@
-"""Guarda el SHA-256 de cada reporte emitido, para verificarlo contra el servidor (T-R8).
+"""Guarda el SHA-256 de cada reporte emitido, para verificarlo contra el servidor.
 
 Revision ID: 0008
 Revises: 0007
