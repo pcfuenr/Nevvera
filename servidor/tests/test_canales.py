@@ -5,6 +5,7 @@ import email
 import json
 import socket
 import threading
+import time
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -49,13 +50,15 @@ def smtp(monkeypatch):
     ctl.stop()
 
 
-def servidor_http(codigo=200, cuerpo=b"{}"):
+def servidor_http(codigo=200, cuerpo=b"{}", al_recibir=None):
     recibidos = []
 
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
             n = int(self.headers["Content-Length"])
             recibidos.append((self.path, dict(self.headers), json.loads(self.rfile.read(n))))
+            if al_recibir:
+                al_recibir()
             self.send_response(codigo)
             self.end_headers()
             self.wfile.write(cuerpo)
@@ -74,6 +77,7 @@ def whatsapp(monkeypatch):
     monkeypatch.setenv("WA_TOKEN", "token-de-prueba")
     monkeypatch.setenv("WA_PHONE_ID", "12345")
     monkeypatch.setenv("WA_API_BASE", f"http://127.0.0.1:{srv.server_address[1]}")
+    monkeypatch.delenv("WA_PLANTILLA", raising=False)
     yield recibidos
     srv.shutdown()
 
@@ -121,7 +125,7 @@ def test_alerta_completa_con_canales_reales_llega_por_correo_y_whatsapp(tmp_path
     assert "ALERTA CRÍTICA" in whatsapp[0][2]["text"]["body"]
     with env.db() as db:
         assert {n.canal: n.estado for n in db.scalars(select(Notificacion))} == {"correo": "ok", "whatsapp": "ok"}
-    env.app.state.engine.dispose()
+    env.cerrar()
 
 
 def test_si_whatsapp_falla_el_correo_igual_sale(tmp_path, smtp, monkeypatch):
@@ -129,13 +133,14 @@ def test_si_whatsapp_falla_el_correo_igual_sale(tmp_path, smtp, monkeypatch):
     monkeypatch.setenv("WA_TOKEN", "t")
     monkeypatch.setenv("WA_PHONE_ID", "1")
     monkeypatch.setenv("WA_API_BASE", f"http://127.0.0.1:{srv.server_address[1]}")
+    monkeypatch.delenv("WA_PLANTILLA", raising=False)
     env = Entorno(tmp_path, canales="real")
     crear_excursion(env)
     assert len(smtp.sobres) == 1
     with env.db() as db:
         assert {n.canal: n.estado for n in db.scalars(select(Notificacion))} == {"correo": "ok", "whatsapp": "error"}
     assert "Enviada por correo" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
-    env.app.state.engine.dispose()
+    env.cerrar()
     srv.shutdown()
 
 
@@ -168,8 +173,46 @@ def test_alerta_en_modo_sms_envia_y_registra_en_bitacora(tmp_path, monkeypatch):
     with env.db() as db:
         assert {n.canal: n.estado for n in db.scalars(select(Notificacion))} == {"sms": "ok"}
     assert "Enviada por SMS" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
-    env.app.state.engine.dispose()
+    env.cerrar()
     srv.shutdown()
+
+
+def test_canal_lento_no_bloquea_la_ingesta_y_registra_notificacion(tmp_path, monkeypatch):
+    """T-P4: un proveedor SMS lento no retrasa POST /api/lecturas y al terminar queda la Notificacion y la bitácora."""
+    en_curso, liberar = threading.Event(), threading.Event()
+    srv, recibidos = servidor_http(200, b'{"messages": [{"status": "0"}]}',
+                                   al_recibir=lambda: (en_curso.set(), liberar.wait(timeout=5.0)))
+    monkeypatch.setenv("VONAGE_API_KEY", "v-key")
+    monkeypatch.setenv("VONAGE_API_SECRET", "v-sec")
+    monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv.server_address[1]}")
+    env = Entorno(tmp_path, canales="sms")
+    try:
+        assert env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario()).status_code == 200
+        env.enviar(3, T0 - 3600, T0 - 30, lambda ts: 3.2)
+        env.t = T0 + 16 * 60
+        lecturas = [{"seq": 500 + j, "ts": T0 + j * 30, "temp_c": 7.5} for j in range(33)]
+
+        t0 = time.perf_counter()
+        r = env.c.post("/api/lecturas", json={"lecturas": lecturas}, headers=env.nodo(3))
+        assert r.status_code == 200 and len(r.json()["alertas_nuevas"]) == 1
+        assert time.perf_counter() - t0 < 0.5
+
+        assert en_curso.wait(timeout=2.0)
+        otra = env.c.post("/api/lecturas", json={"lecturas": [{"seq": 1, "ts": env.t, "temp_c": 3.0}]}, headers=env.nodo(1))
+        assert otra.status_code == 200
+
+        liberar.set()
+        env.esperar_avisos()
+        assert len(recibidos) == 1 and recibidos[0][2]["to"] == "56900000002"
+        with env.db() as db:
+            notis = db.scalars(select(Notificacion)).all()
+            assert len(notis) == 1 and notis[0].canal == "sms" and notis[0].estado == "ok"
+        assert "Enviada por SMS" in env.c.get("/api/bitacora", headers=env.usuario()).json()[0]["texto"]
+        assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True
+    finally:
+        liberar.set()
+        env.cerrar()
+        srv.shutdown()
 
 
 def test_canales_por_lista_sin_exigir_los_demas(monkeypatch):
@@ -229,6 +272,7 @@ def test_outbox_rota_y_borra_por_antiguedad(tmp_path):
 
 
 def test_outbox_usa_la_configuracion(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEVVERA_CANALES", raising=False)
     monkeypatch.setenv("NEVVERA_OUTBOX_MAX_MB", "2")
     monkeypatch.setenv("NEVVERA_OUTBOX_CONSERVAR", "1")
     monkeypatch.setenv("NEVVERA_OUTBOX_DIAS", "7")

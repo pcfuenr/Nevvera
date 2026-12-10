@@ -17,7 +17,9 @@ def crear_excursion(env, equipo=3):
 
 
 def tick(env):
-    return env.c.post("/api/dev/tick", json={}).json()
+    r = env.c.post("/api/dev/tick", json={}).json()
+    env.esperar_avisos()
+    return r
 
 
 def test_excursion_alerta_recien_a_los_15min(env):
@@ -63,7 +65,7 @@ def test_sms_requiere_su_propio_consentimiento_y_se_puede_retirar(tmp_path, monk
     assert env.c.post("/api/consentimiento", json={"sms": False}, headers=h).status_code == 200
     crear_excursion(env, equipo=1)
     assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
-    env.app.state.engine.dispose()
+    env.cerrar()
 
 
 def test_una_sola_alerta_por_episodio(env):
@@ -84,6 +86,7 @@ def test_si_los_canales_fallan_la_alerta_igual_se_crea_y_se_registra(tmp_path):
         assert all(n.estado == "error" for n in db.scalars(select(Notificacion)))
         assert any("Falló el envío" in e.texto for e in db.scalars(select(Evento)))
     assert env.estado()["alertas_abiertas"][0]["tipo"] == "excursion"
+    env.cerrar()
 
 
 def test_silencio_de_un_nodo_alerta_a_los_5min_sin_duplicar(env):
@@ -256,3 +259,22 @@ def test_tolerancia_cero_alerta_con_la_primera_lectura_sobre_el_limite(env):
     env.t = T0 + 30
     r = env.enviar(3, T0 + 30, T0 + 30, lambda ts: 7.5)
     assert len(r["alertas_nuevas"]) == 1
+
+
+def test_avisos_en_segundo_plano_no_pierden_notificaciones_en_rafaga(env):
+    """Varias alertas disparadas seguidas sin esperar entre sí registran todas sus notificaciones y mantienen la bitácora íntegra."""
+    for equipo in (1, 3, 4):
+        env.enviar(equipo, T0 - 3600, T0 - 30, lambda ts: 3.2, esperar=False)
+    env.t = T0 + 16 * 60
+    creadas = []
+    for equipo in (1, 3, 4):
+        r = env.enviar(equipo, T0, T0 + 16 * 60, lambda ts: 7.5, esperar=False)
+        creadas += r["alertas_nuevas"]
+    assert len(creadas) == 3
+    env.esperar_avisos()
+    assert len(env.outbox()) == 6
+    with env.db() as db:
+        notis = db.scalars(select(Notificacion)).all()
+        assert len(notis) == 6 and {n.alerta_id for n in notis} == set(creadas)
+        assert all(n.estado == "ok" for n in notis)
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True

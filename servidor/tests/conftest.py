@@ -47,7 +47,7 @@ class Entorno:
     def usuario(self, quien="encargado1"):
         return {"x-api-key": f"{quien}-demo"}
 
-    def enviar(self, i, desde, hasta, f, paso=30):
+    def enviar(self, i, desde, hasta, f, paso=30, esperar=True):
         """Envía lecturas del equipo i entre dos horas, con la temperatura que entregue f(ts)."""
         lect, ts = [], desde
         while ts <= hasta:
@@ -60,6 +60,8 @@ class Entorno:
         for k in range(0, len(lect), 2000):
             resp = self.c.post("/api/lecturas", json={"lecturas": lect[k:k + 2000]}, headers=self.nodo(i))
             assert resp.status_code == 200, resp.text
+        if esperar:
+            self.esperar_avisos()
         return resp.json()
 
     def mantener(self, i, f):
@@ -69,7 +71,15 @@ class Entorno:
     def estado(self, quien="encargado1"):
         return self.c.get("/api/estado", headers=self.usuario(quien)).json()
 
+    def esperar_avisos(self, timeout=10.0):
+        assert self.app.state.esperar_avisos(timeout), "Los avisos en segundo plano no terminaron a tiempo"
+
+    def cerrar(self):
+        self.app.state.detener_avisos()
+        self.app.state.engine.dispose()
+
     def outbox(self):
+        self.esperar_avisos()
         ruta = self.cfg.outbox
         if not os.path.exists(ruta):
             return []
@@ -88,7 +98,7 @@ class Entorno:
 def env(tmp_path):
     e = Entorno(tmp_path)
     yield e
-    e.app.state.engine.dispose()        # libera las conexiones, sin esto PostgreSQL llega al máximo de clientes
+    e.cerrar()                          # drena avisos y libera conexiones (en PostgreSQL evita tope de clientes)
 
 
 @pytest.fixture
@@ -96,4 +106,4 @@ def env_corto(tmp_path):
     """Línea base de 24 horas, para pruebas de deriva más rápidas."""
     e = Entorno(tmp_path, base_horas=24)
     yield e
-    e.app.state.engine.dispose()
+    e.cerrar()
