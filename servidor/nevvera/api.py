@@ -205,6 +205,11 @@ def crear_app(cfg=None, reloj=time.time):
         if not m:                                   # acceso revocado en este local, aunque la sesión siga vigente
             raise HTTPException(401, "Su acceso a este local fue revocado")
         u = servicio.Acceso(u, m)
+        privacidad_pendiente = u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None
+        if not cfg.dev and privacidad_pendiente and request.url.path not in (
+                '/api/yo', '/api/privacidad/aceptar', '/api/auth/local', '/api/auth/totp/preparar',
+                '/api/auth/totp/activar', '/api/auth/salir'):
+            raise HTTPException(403, 'Acepte el aviso de privacidad antes de continuar')
         if u.rol == 'dueno' and not cfg.dev and not u.totp_secret and request.url.path not in (
                 '/api/yo', '/api/privacidad/aceptar', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
             raise HTTPException(403, 'Active la verificación en dos pasos desde Mi local')

@@ -255,6 +255,7 @@ def test_el_aviso_de_privacidad_se_pide_una_vez_y_se_guarda(env):
 
 
 def test_el_aviso_de_privacidad_requiere_version_actual(env):
+    env.cfg.dev = False
     h = env.usuario()
     assert env.c.post("/api/privacidad/aceptar", headers=h,
                       json={"version": "2.0"}).status_code == 422
@@ -265,3 +266,16 @@ def test_el_aviso_de_privacidad_requiere_version_actual(env):
         db.get(Usuario, 2).privacidad_version = "0.9"
         db.commit()
     assert env.c.get("/api/yo", headers=h).json()["privacidad_requerida"] is True
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+
+
+def test_sin_aceptar_privacidad_no_se_pueden_usar_apis(env):
+    env.cfg.dev = False
+    h = env.usuario()
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+    assert env.c.get("/api/miembros", headers=h).status_code == 403
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert env.c.get("/api/estado", headers=h).status_code == 200

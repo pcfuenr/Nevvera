@@ -96,7 +96,7 @@ Quien sigue con acceso en otro local no se seudonimiza.
 |---|---|---|---|
 | B1 | Solicitudes antiguas sin local asociado no se pueden asignar automáticamente si la persona tenía más de una membresía | El dueño gestiona las solicitudes vinculadas al local; la bandeja muestra aviso desde el día 20 y el plazo de 30 días | M |
 | B2 | Faltan portabilidad y bloqueo, que el E1 lista | Portabilidad: exportar en JSON lo mismo que el acceso. Bloqueo: suspender la membresía sin borrar | S |
-| B3 | Aviso de privacidad al primer inicio de sesión (Art. 14 ter) | Resuelto: la aplicación muestra el aviso versión 1.0 antes de permitir el uso y guarda fecha y versión aceptadas | S |
+| B3 | Aviso de privacidad al primer inicio de sesión (Art. 14 ter) | Resuelto: antes de usar las funciones del sistema, la aplicación muestra el aviso versión 1.0 y el servidor exige su aceptación. Guarda fecha y versión, solicita aceptación nuevamente si cambia la versión, e indica responsable, derechos y posibles transferencias internacionales a Meta y Google | S |
 | B4 | Procedimiento ante una vulneración (aviso al dueño en 24h o menos, Art. 14 sexies) | Procedimiento escrito en el plan de continuidad. No necesita código | S |
 | B5 | Alertas, notificaciones y bitácora no se borran a los 12 meses, como dice el E1. La bitácora encadenada no se puede recortar sin romper la verificación | Decidir: o se cambia el texto del E1 (se conserva mientras dure el servicio, sin nombres), o se cierran tramos anuales con un hash de cierre firmado | Decisión del equipo |
 | B6 | El historial de consentimientos no se borra a los 12 meses del fin de la cuenta | Agregarlo a la retención | S |

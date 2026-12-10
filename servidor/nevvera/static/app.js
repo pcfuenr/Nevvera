@@ -529,6 +529,9 @@ function vPrivacidad() {
     blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo o WhatsApp cuando corresponda.') +
     blk('Uso de WhatsApp', 'Solo se envían avisos por WhatsApp si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
     blk('Conservación y derechos', 'Los datos se conservan según las reglas de baja y retención. Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales.') +
+    blk('Responsable y encargado', 'El comercio que usa Nevvera es responsable del tratamiento de sus datos. Nevvera opera la plataforma como encargado del tratamiento.') +
+    blk('Derechos', 'Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales. Las solicitudes quedan registradas y pueden ser atendidas por el dueño del local.') +
+    blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta y los avisos por correo por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
     '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
 }
 
