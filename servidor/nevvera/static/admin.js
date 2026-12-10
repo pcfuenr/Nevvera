@@ -104,6 +104,8 @@ const camposValidos = (...ids) => ids.every(id => document.getElementById(id).re
 function administracionHtml(e) {
   return '<details class="card"><summary>Administrar local y equipos</summary>' +
     '<label for="nombre-local" class="mut">Nombre del local</label><input id="nombre-local" class="campo" maxlength="80" value="' + esc(e.local) + '"><button class="btn sm sec" onclick="guardarLocal()">Guardar nombre</button>' +
+    '<h2 class="titulo">Crear otro local</h2>' +
+    '<label for="nuevo-local-nombre" class="mut">Nombre del nuevo local</label><input id="nuevo-local-nombre" class="campo" maxlength="80" required><button class="btn sm" onclick="crearLocal()">Crear local</button>' +
     '<h2 class="titulo">Agregar equipo y nodo</h2>' +
     '<label for="nuevo-nombre" class="mut">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" required placeholder="Ej. Congelador de bodega">' +
     '<label for="nuevo-tipo" class="mut">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select>' +
@@ -113,6 +115,7 @@ function administracionHtml(e) {
 }
 async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Credencial copiada');}catch(e){toast('Selecciona y copia la credencial desde el campo.');}}
 async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
+async function crearLocal(){if(!camposValidos('nuevo-local-nombre'))return;try{await api('/locales',{method:'POST',body:JSON.stringify({nombre:document.getElementById('nuevo-local-nombre').value})});S.yo=await api('/yo');await refrescar();render();toast('Local creado y seleccionado');}catch(e){toast(e.message);}}
 async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
 function accionesEquipo(q) {
