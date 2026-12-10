@@ -23,6 +23,7 @@ def alerta(url, pagina, id_):
 def entrar(pagina, boton):
     pagina.goto("/")
     pagina.get_by_role("button", name=boton, exact=True).click()
+    pagina.get_by_role("button", name="Aceptar aviso de privacidad").click()
 
 
 def test_encargado_recibe_la_alerta_y_registra_la_accion(url, pagina):
