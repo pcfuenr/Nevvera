@@ -119,6 +119,13 @@ class TickIn(BaseModel):
     ahora: int | None = None
 
 
+PRIVACIDAD_VERSION = "1.0"           # única fuente: el panel la lee de /api/yo
+
+
+class PrivacidadIn(BaseModel):
+    version: str = Field(max_length=20)
+
+
 class TelefonoIn(BaseModel):
     telefono: str | None = Field(None, max_length=32)
 
@@ -205,8 +212,13 @@ def crear_app(cfg=None, reloj=time.time):
         if not m:                                   # acceso revocado en este local, aunque la sesión siga vigente
             raise HTTPException(401, "Su acceso a este local fue revocado")
         u = servicio.Acceso(u, m)
+        privacidad_pendiente = u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None
+        if not cfg.dev and privacidad_pendiente and request.url.path not in (
+                '/api/yo', '/api/privacidad/aceptar', '/api/auth/local', '/api/auth/totp/preparar',
+                '/api/auth/totp/activar', '/api/auth/salir'):
+            raise HTTPException(403, 'Acepte el aviso de privacidad antes de continuar')
         if u.rol == 'dueno' and not cfg.dev and not u.totp_secret and request.url.path not in (
-                '/api/yo', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
+                '/api/yo', '/api/privacidad/aceptar', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
             raise HTTPException(403, 'Active la verificación en dos pasos desde Mi local')
         if roles and u.rol not in roles:
             denegado(u, request)
@@ -366,6 +378,10 @@ def crear_app(cfg=None, reloj=time.time):
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
                     "whatsapp": u.consent_wa, "telefono": u.telefono,
+                    "privacidad_requerida": u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None,
+                    "privacidad_aceptada_ts": u.privacidad_aceptada_ts,
+                    "privacidad_version": u.privacidad_version,
+                    "privacidad_vigente": PRIVACIDAD_VERSION,
                     "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
                     "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
                                  "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
@@ -752,6 +768,20 @@ def crear_app(cfg=None, reloj=time.time):
     def verificar_reporte(datos: TextoIn):
         """Abierto a cualquiera: solo comprueba el hash de un archivo, no entrega ni guarda datos."""
         return servicio.verificar_reporte(datos.texto)
+
+    @app.post("/api/privacidad/aceptar")
+    def aceptar_privacidad(datos: PrivacidadIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request)
+            if datos.version != PRIVACIDAD_VERSION:
+                raise HTTPException(422, "Esa no es la versión vigente del aviso de privacidad")
+            u.privacidad_aceptada_ts = ahora
+            u.privacidad_version = datos.version
+            servicio.registrar(db, "Consentimiento",
+                               f"Aviso de privacidad versión {datos.version} aceptado",
+                               servicio.actor_usuario(u), ahora, u.local_id)
+        return {"aceptada": True, "version": datos.version, "ts": ahora}
 
     @app.post("/api/miembros/{membresia_id}/telefono")
     def actualizar_telefono_miembro(membresia_id: int, datos: TelefonoIn, request: Request):

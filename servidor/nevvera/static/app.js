@@ -52,7 +52,11 @@ function toast(t) {
 }
 const TABS = ['inicio', 'alertas', 'historial', 'local'];
 let cuentaAbierta = false;
-function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
+function go(v) {
+  if (S.yo?.privacidad_requerida) v = 'privacidad';
+  else if (S.yo?.requiere_dos_pasos) v = 'local';
+  cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0;
+}
 
 // Después de un cambio hay que pedir el estado de nuevo: si ya había una actualización en curso, trae datos viejos,
 // así que se espera y se repite. La periódica simplemente se salta.
@@ -60,7 +64,7 @@ let actualizando = null;
 async function refrescar(periodica) {
   if (periodica && actualizando) return;
   while (actualizando) await actualizando;
-  if (S.yo?.requiere_dos_pasos) return;
+  if (S.yo?.privacidad_requerida || S.yo?.requiere_dos_pasos) return;   // el servidor respondería 403 a /estado
   let listo;
   actualizando = new Promise(r => { listo = r; });
   try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
@@ -466,7 +470,7 @@ function pintarNav() {
   const nav = document.getElementById('nav');
   if (nav.dataset.view !== S.tab || nav.dataset.html !== html) { nav.innerHTML = html; nav.dataset.view = S.tab; nav.dataset.html = html; }
 }
-const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal};
+const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal, privacidad: vPrivacidad};
 let dibujo = 0;
 async function render(suave) {
   const version = ++dibujo;
@@ -475,6 +479,7 @@ async function render(suave) {
   pintarConexion();
   document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
   if (!S.yo) { main.innerHTML = vLogin(); return; }
+  if (S.yo.privacidad_requerida && S.view !== 'privacidad') S.view = 'privacidad';
   const top = main.scrollTop, v = S.view, activo = document.activeElement, foco = activo && activo.id;
   const accionFoco = main.contains(activo) && activo.getAttribute('onclick');
   const detalles = [...main.querySelectorAll('details')].map(d => d.open);
@@ -524,3 +529,26 @@ setInterval(() => {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+function vPrivacidad() {
+  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión ' + esc(S.yo.privacidad_vigente)) +
+    '<section class="card"><p>Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
+    blk('Datos que usamos', 'Nombre, correo, teléfono, rol, turno y local. No se solicita RUT, dirección, ubicación del personal, fotos ni datos de pago.') +
+    blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo, WhatsApp o SMS cuando corresponda.') +
+    blk('Uso de WhatsApp y SMS', 'Solo se envían avisos por WhatsApp o SMS si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
+    blk('Conservación', 'Los datos se conservan según las reglas de baja y retención.') +
+    blk('Responsable y encargado', 'El comercio que usa Nevvera es responsable del tratamiento de sus datos. Nevvera opera la plataforma como encargado del tratamiento.') +
+    blk('Derechos', 'Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales. Las solicitudes quedan registradas y pueden ser atendidas por el dueño del local.') +
+    blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta, los SMS por Vonage y los correos por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
+    '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
+}
+
+async function aceptarPrivacidad() {
+  try {
+    await api('/privacidad/aceptar', {method:'POST', body:JSON.stringify({version:S.yo.privacidad_vigente})});
+    S.yo.privacidad_requerida = false;
+    S.yo.privacidad_version = S.yo.privacidad_vigente;
+    await refrescar();
+    go(S.yo.requiere_dos_pasos ? 'local' : 'inicio');
+  } catch(e) { toast(e.message); }
+}

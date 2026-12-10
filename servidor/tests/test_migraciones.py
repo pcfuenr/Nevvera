@@ -41,14 +41,14 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0007"
+    assert revision(motor) == "0008"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0007" and diferencias(motor) == []
+    assert revision(motor) == "0008" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
@@ -161,4 +161,4 @@ def test_la_0007_no_cambia_nada_si_falta_la_clave(motor, tmp_path):
 
 def test_la_0007_sin_secretos_no_necesita_la_clave(motor, tmp_path):
     migrar(motor, secret_key_file=str(tmp_path / "no-existe.key"))
-    assert revision(motor) == "0007" and not (tmp_path / "no-existe.key").exists()
+    assert revision(motor) == "0008" and not (tmp_path / "no-existe.key").exists()
