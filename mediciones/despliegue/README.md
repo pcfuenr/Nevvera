@@ -1,4 +1,4 @@
-# Despliegue y reversa (RNF-P-3)
+# Despliegue y reversa
 
 Meta: desplegar una versión nueva en ≤ 15 min y volver a la anterior en ≤ 5 min.
 

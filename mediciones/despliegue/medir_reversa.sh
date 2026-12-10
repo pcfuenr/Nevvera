@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mide la reversa del despliegue en el VPS (RNF-P-3, meta <= 5 min). Corre en la VM, como el usuario nevvera:
+# Mide la reversa del despliegue en el VPS (meta <= 5 min). Corre en la VM, como el usuario nevvera:
 #     bash ~/nevvera/mediciones/despliegue/medir_reversa.sh
 #
 # 1. Reversa automática: despliega una versión que no arranca (un commit local, nunca se sube a GitHub) con el mismo
@@ -120,7 +120,7 @@ fi
 sleep 3
 
 {
-  echo "Reversa del despliegue en el VPS (RNF-P-3, meta <= 5 min). Medido en la VM el $(date '+%d/%m/%Y %H:%M') sobre $(git log --oneline -1 "$anterior")."
+  echo "Reversa del despliegue en el VPS (meta <= 5 min). Medido en la VM el $(date '+%d/%m/%Y %H:%M') sobre $(git log --oneline -1 "$anterior")."
   echo ""
   echo "1. Reversa automática (versión que no arranca, desplegar.sh del CI): $auto."
   echo "   Desde el despliegue de la versión rota hasta que responde la anterior: $((t1 - t0)) s"

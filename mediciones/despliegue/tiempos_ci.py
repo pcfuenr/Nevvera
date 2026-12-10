@@ -1,4 +1,4 @@
-"""Tiempos de despliegue reales en el VPS (RNF-P-3, meta <= 15 min), sacados del historial del CI de GitHub.
+"""Tiempos de despliegue reales en el VPS (meta <= 15 min), sacados del historial del CI de GitHub.
 
 Cada push a main corre las pruebas y, si pasan, el job `desplegar` envía main al VPS y ejecuta
 servidor/despliegue/desplegar.sh (reconstruye y espera a que /api/salud responda). Por cada despliegue se miden:
@@ -74,7 +74,7 @@ def resumir(lista):
 
 def texto(r, lista, generado=None):
     generado = generado or datetime.now().strftime("%d/%m/%Y %H:%M")
-    lineas = [f"Despliegues reales en el VPS desde el CI de GitHub (RNF-P-3, meta <= {META_S // 60} min). "
+    lineas = [f"Despliegues reales en el VPS desde el CI de GitHub (meta <= {META_S // 60} min). "
               f"Generado el {generado}.",
               f"{r['despliegues']} despliegues entre {r['desde']} y {r['hasta']}, {r['fallidos']} fallidos "
               f"(el job terminó en error: push, ssh o reversa) y {r['reintentos']} con reintento del CI (se cuenta "

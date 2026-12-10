@@ -1,4 +1,4 @@
-Despliegues reales en el VPS desde el CI de GitHub (RNF-P-3, meta <= 15 min). Generado el 10/12/2026 00:34.
+Despliegues reales en el VPS desde el CI de GitHub (meta <= 15 min). Generado el 10/12/2026 00:34.
 18 despliegues entre 2026-11-16 y 2026-12-10, 0 fallidos (el job terminó en error: push, ssh o reversa) y 1 con reintento del CI (se cuenta desde que partió el reintento).
 
 Job desplegar (push al VPS, reconstrucción y /api/salud): mediana 30 s, máximo 116 s

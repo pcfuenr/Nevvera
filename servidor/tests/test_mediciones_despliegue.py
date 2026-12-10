@@ -1,4 +1,4 @@
-"""Herramientas de mediciones/despliegue (RNF-P-3): el resumen de los tiempos del CI y la sintaxis de los scripts de bash."""
+"""Herramientas de mediciones/despliegue: el resumen de los tiempos del CI y la sintaxis de los scripts de bash."""
 import importlib.util
 import shutil
 import subprocess
