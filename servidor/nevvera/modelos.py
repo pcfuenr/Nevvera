@@ -73,6 +73,7 @@ class Usuario(Base):
     correo: Mapped[str] = mapped_column(String(120), nullable=True)
     telefono: Mapped[str] = mapped_column(String(20), nullable=True)
     consent_wa: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_sms: Mapped[bool] = mapped_column(Boolean, default=False)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     totp_secret: Mapped[str] = mapped_column(Text, nullable=True)
     totp_pending: Mapped[str] = mapped_column(Text, nullable=True)

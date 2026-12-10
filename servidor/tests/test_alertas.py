@@ -48,6 +48,24 @@ def test_sin_consentimiento_solo_llega_el_correo(env):
     assert {m["canal"] for m in env.outbox()} == {"correo"}
 
 
+def test_sms_requiere_su_propio_consentimiento_y_se_puede_retirar(tmp_path, monkeypatch):
+    monkeypatch.setenv("VONAGE_API_KEY", "simulado")
+    env = Entorno(tmp_path)
+    crear_excursion(env)
+    assert "whatsapp" in {m["canal"] for m in env.outbox()}
+    assert "sms" not in {m["canal"] for m in env.outbox()}
+
+    h = env.usuario()
+    assert env.c.post("/api/consentimiento", json={"sms": True}, headers=h).status_code == 200
+    crear_excursion(env, equipo=4)
+    assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
+
+    assert env.c.post("/api/consentimiento", json={"sms": False}, headers=h).status_code == 200
+    crear_excursion(env, equipo=1)
+    assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
+    env.app.state.engine.dispose()
+
+
 def test_una_sola_alerta_por_episodio(env):
     aid = crear_excursion(env)
     env.t = T0 + 40 * 60

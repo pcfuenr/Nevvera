@@ -41,14 +41,26 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0007"
+    assert revision(motor) == "0008"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0007" and diferencias(motor) == []
+    assert revision(motor) == "0008" and diferencias(motor) == []
+
+
+def test_la_0008_agrega_sms_desactivado_sin_cambiar_el_consentimiento_existente(motor):
+    base_0001_con_un_local(motor)
+    migrar(motor, "0007")
+    with motor.begin() as c:
+        c.execute(text("INSERT INTO usuario (id, nombre, consent_wa, key_hash) VALUES "
+                       "(3, 'Persona existente', true, :k)"), {"k": sha("clave-existente")})
+    migrar(motor)
+    with motor.connect() as c:
+        assert c.execute(text("SELECT consent_wa, consent_sms FROM usuario WHERE id = 3")).one() == (True, False)
+    assert revision(motor) == "0008" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
@@ -161,4 +173,4 @@ def test_la_0007_no_cambia_nada_si_falta_la_clave(motor, tmp_path):
 
 def test_la_0007_sin_secretos_no_necesita_la_clave(motor, tmp_path):
     migrar(motor, secret_key_file=str(tmp_path / "no-existe.key"))
-    assert revision(motor) == "0007" and not (tmp_path / "no-existe.key").exists()
+    assert revision(motor) == "0008" and not (tmp_path / "no-existe.key").exists()

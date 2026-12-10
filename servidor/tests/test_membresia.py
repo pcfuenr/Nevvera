@@ -152,6 +152,7 @@ def retencion(env):
 
 
 def test_a_los_30_dias_de_la_baja_la_persona_queda_seudonimizada_y_su_historial_intacto(env):
+    env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario("encargado1"))
     aid = crear_excursion(env)
     env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario("encargado1"),
                json={"causa": "Puerta mal cerrada", "acciones": ["Cerré la puerta"]})
@@ -164,7 +165,8 @@ def test_a_los_30_dias_de_la_baja_la_persona_queda_seudonimizada_y_su_historial_
     retencion(env)
     with env.db() as db:
         u = db.get(Usuario, 2)
-        assert (u.nombre, u.correo, u.telefono, u.consent_wa) == ("Persona retirada N.º 2", None, None, False)
+        assert (u.nombre, u.correo, u.telefono, u.consent_wa, u.consent_sms) == (
+            "Persona retirada N.º 2", None, None, False, False)
         assert u.seudonimizado_ts == env.t and u.key_hash != sha("encargado1-demo")
     bit = env.c.get("/api/bitacora", headers=DUENO, params={"limite": 500}).json()
     assert bit[0]["texto"] == "Persona N.º 2 seudonimizada a los 30 días de su baja"

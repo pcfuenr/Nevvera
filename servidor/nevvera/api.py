@@ -92,7 +92,8 @@ class CodigoIn(BaseModel):
 
 
 class ConsentimientoIn(BaseModel):
-    whatsapp: bool
+    whatsapp: bool | None = None
+    sms: bool | None = None
 
 
 class DerechoIn(BaseModel):
@@ -355,7 +356,8 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
-                    "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
+                    "whatsapp": u.consent_wa, "sms": u.consent_sms,
+                    "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
                     "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
                                  "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
 
@@ -537,10 +539,16 @@ def crear_app(cfg=None, reloj=time.time):
 
     @app.post("/api/consentimiento")
     def consentimiento(datos: ConsentimientoIn, request: Request):
+        if datos.whatsapp is None and datos.sms is None:
+            raise HTTPException(422, "Indique al menos un canal de consentimiento")
         with escribir() as db:
             u = usuario_de(db, request)
-            servicio.cambiar_consentimiento(db, u, datos.whatsapp, int(app.state.reloj()))
-        return {"whatsapp": datos.whatsapp}
+            ahora = int(app.state.reloj())
+            if datos.whatsapp is not None:
+                servicio.cambiar_consentimiento(db, u, datos.whatsapp, ahora)
+            if datos.sms is not None:
+                servicio.cambiar_consentimiento(db, u, datos.sms, ahora, canal="sms")
+            return {"whatsapp": u.consent_wa, "sms": u.consent_sms}
 
     @app.post("/api/derechos")
     def pedir_derecho(datos: DerechoIn, request: Request):
@@ -638,10 +646,12 @@ def crear_app(cfg=None, reloj=time.time):
             elif solicitud.tipo == "oposicion":
                 if not membresia:
                     raise HTTPException(409, "La persona no tiene una membresía en este local")
-                persona.consent_wa = False
-                db.add(Consentimiento(usuario_id=persona.id, canal="whatsapp", otorgado=False, ts=ahora))
-                servicio.registrar(db, "Consentimiento", "Consentimiento de WhatsApp retirado por solicitud de oposición",
-                                   servicio.actor_usuario(u), ahora, u.local_id)
+                for canal, atributo, nombre in (("whatsapp", "consent_wa", "WhatsApp"),
+                                                ("sms", "consent_sms", "SMS")):
+                    setattr(persona, atributo, False)
+                    db.add(Consentimiento(usuario_id=persona.id, canal=canal, otorgado=False, ts=ahora))
+                    servicio.registrar(db, "Consentimiento", f"Consentimiento de {nombre} retirado por solicitud de oposición",
+                                       servicio.actor_usuario(u), ahora, u.local_id)
                 texto = f"Oposición atendida en la solicitud {solicitud.id} para la persona N.º {persona.id}"
             else:
                 raise HTTPException(409, "Este tipo de solicitud no admite resolución desde el local")

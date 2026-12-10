@@ -162,6 +162,7 @@ def test_alerta_en_modo_sms_envia_y_registra_en_bitacora(tmp_path, monkeypatch):
     monkeypatch.setenv("VONAGE_API_SECRET", "v-sec")
     monkeypatch.setenv("VONAGE_API_URL", f"http://127.0.0.1:{srv.server_address[1]}")
     env = Entorno(tmp_path, canales="sms")
+    assert env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario()).status_code == 200
     crear_excursion(env)
     assert len(recibidos) == 1 and recibidos[0][2]["to"] == "56900000002"
     with env.db() as db:
