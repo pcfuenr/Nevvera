@@ -134,6 +134,8 @@ En GitHub, el dueño del repositorio (solo él puede): *Settings → Secrets and
 
 Para revocar el acceso del CI: borrar su línea de `~/.ssh/authorized_keys` en la VM.
 
+Tiempos de despliegue y reversa (RNF-P-3): `mediciones/despliegue/`. Los del CI salen de `tiempos_ci.py`; la reversa se mide en la VM con `medir_reversa.sh`, que deja el panel 2 a 4 minutos sin responder. Comparte con `solo_despliegue.sh` el candado `~/despliegue.lock`; cada vez que cambie `solo_despliegue.sh` hay que volver a copiarlo a `~/bin`.
+
 ## Qué anotar para el informe (E4)
 
 - Proveedor, plan, región y costo mensual real del VPS.

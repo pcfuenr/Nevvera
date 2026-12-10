@@ -52,7 +52,11 @@ function toast(t) {
 }
 const TABS = ['inicio', 'alertas', 'historial', 'local'];
 let cuentaAbierta = false;
-function go(v) { if (S.yo?.requiere_dos_pasos) v = 'local'; cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0; }
+function go(v) {
+  if (S.yo?.privacidad_requerida) v = 'privacidad';
+  else if (S.yo?.requiere_dos_pasos) v = 'local';
+  cuentaAbierta = false; S.view = v; if (TABS.includes(v)) S.tab = v; render(); document.getElementById('main').scrollTop = 0;
+}
 
 // Después de un cambio hay que pedir el estado de nuevo: si ya había una actualización en curso, trae datos viejos,
 // así que se espera y se repite. La periódica simplemente se salta.
@@ -60,7 +64,7 @@ let actualizando = null;
 async function refrescar(periodica) {
   if (periodica && actualizando) return;
   while (actualizando) await actualizando;
-  if (S.yo?.requiere_dos_pasos) return;
+  if (S.yo?.privacidad_requerida || S.yo?.requiere_dos_pasos) return;   // el servidor respondería 403 a /estado
   let listo;
   actualizando = new Promise(r => { listo = r; });
   try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
@@ -385,7 +389,8 @@ async function vLocal() {
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
-  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
+  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="mut" for="mi-telefono">Teléfono para WhatsApp y SMS</label><input class="campo" id="mi-telefono" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="+56912345678" value="' + esc(y.telefono || '') + '"><button class="btn sm sec" onclick="guardarMiTelefono()">Guardar teléfono</button>' +
+    '<label class="sw" style="margin-top:14px"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
     '<label class="sw"><span>Recibir avisos por SMS en mi teléfono personal</span><input type="checkbox" ' + (y.sms ? 'checked' : '') + ' onchange="consent(\'sms\',this.checked)"></label>' +
     '<p class="mut" style="margin-bottom:0">Cada canal requiere su propio consentimiento y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
   h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
@@ -416,7 +421,7 @@ function solicitudesUnicas(items) {
 function misDatosHtml() {
   const d = S.misDatos;
   const solicitudes = S.solicitudes;
-  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp en todos sus locales.</p>';
+  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp y SMS en todos sus locales.</p>';
   if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
     blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' para ' + (c.canal === 'sms' ? 'SMS' : 'WhatsApp') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
   h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + esc(q.estado) + ')' +
@@ -447,6 +452,13 @@ async function pedirDerecho(tipo) {
   } catch (e) { toast(e.message); }
 }
 async function consent(canal, v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({[canal]: v})}); toast((canal === 'sms' ? 'SMS' : 'WhatsApp') + (v ? ' activado' : ' desactivado')); } catch (e) { toast(e.message); } }
+async function guardarMiTelefono() {
+  try {
+    const r = await api('/perfil/telefono', {method:'POST', body:JSON.stringify({telefono:document.getElementById('mi-telefono').value})});
+    S.yo.telefono = r.telefono;
+    render(); toast(r.telefono ? 'Teléfono guardado' : 'Teléfono retirado');
+  } catch(e) { toast(e.message); }
+}
 
 // Navegación y dibujo
 function pintarNav() {
@@ -459,7 +471,7 @@ function pintarNav() {
   const nav = document.getElementById('nav');
   if (nav.dataset.view !== S.tab || nav.dataset.html !== html) { nav.innerHTML = html; nav.dataset.view = S.tab; nav.dataset.html = html; }
 }
-const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal};
+const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal, privacidad: vPrivacidad};
 let dibujo = 0;
 async function render(suave) {
   const version = ++dibujo;
@@ -468,6 +480,7 @@ async function render(suave) {
   pintarConexion();
   document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
   if (!S.yo) { main.innerHTML = vLogin(); return; }
+  if (S.yo.privacidad_requerida && S.view !== 'privacidad') S.view = 'privacidad';
   const top = main.scrollTop, v = S.view, activo = document.activeElement, foco = activo && activo.id;
   const accionFoco = main.contains(activo) && activo.getAttribute('onclick');
   const detalles = [...main.querySelectorAll('details')].map(d => d.open);
@@ -517,3 +530,26 @@ setInterval(() => {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
+
+function vPrivacidad() {
+  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión ' + esc(S.yo.privacidad_vigente)) +
+    '<section class="card"><p>Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
+    blk('Datos que usamos', 'Nombre, correo, teléfono, rol, turno y local. No se solicita RUT, dirección, ubicación del personal, fotos ni datos de pago.') +
+    blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo, WhatsApp o SMS cuando corresponda.') +
+    blk('Uso de WhatsApp y SMS', 'Solo se envían avisos por WhatsApp o SMS si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
+    blk('Conservación', 'Los datos se conservan según las reglas de baja y retención.') +
+    blk('Responsable y encargado', 'El comercio que usa Nevvera es responsable del tratamiento de sus datos. Nevvera opera la plataforma como encargado del tratamiento.') +
+    blk('Derechos', 'Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales. Las solicitudes quedan registradas y pueden ser atendidas por el dueño del local.') +
+    blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta, los SMS por Vonage y los correos por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
+    '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
+}
+
+async function aceptarPrivacidad() {
+  try {
+    await api('/privacidad/aceptar', {method:'POST', body:JSON.stringify({version:S.yo.privacidad_vigente})});
+    S.yo.privacidad_requerida = false;
+    S.yo.privacidad_version = S.yo.privacidad_vigente;
+    await refrescar();
+    go(S.yo.requiere_dos_pasos ? 'local' : 'inicio');
+  } catch(e) { toast(e.message); }
+}
