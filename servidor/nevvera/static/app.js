@@ -390,8 +390,9 @@ async function vLocal() {
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
   h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="mut" for="mi-telefono">Teléfono para WhatsApp y SMS</label><input class="campo" id="mi-telefono" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="+56912345678" value="' + esc(y.telefono || '') + '"><button class="btn sm sec" onclick="guardarMiTelefono()">Guardar teléfono</button>' +
-    '<label class="sw" style="margin-top:14px"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
-    '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
+    '<label class="sw" style="margin-top:14px"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
+    '<label class="sw"><span>Recibir avisos por SMS en mi teléfono personal</span><input type="checkbox" ' + (y.sms ? 'checked' : '') + ' onchange="consent(\'sms\',this.checked)"></label>' +
+    '<p class="mut" style="margin-bottom:0">Cada canal requiere su propio consentimiento y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
   h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
     blk('Mis datos', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
   h += misDatosHtml();
@@ -420,9 +421,9 @@ function solicitudesUnicas(items) {
 function misDatosHtml() {
   const d = S.misDatos;
   const solicitudes = S.solicitudes;
-  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp en todos sus locales.</p>';
+  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp y SMS en todos sus locales.</p>';
   if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
-    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
+    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' para ' + (c.canal === 'sms' ? 'SMS' : 'WhatsApp') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
   h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + esc(q.estado) + ')' +
     (q.estado === 'rechazada' && q.motivo_rechazo ? ': ' + esc(q.motivo_rechazo) : '')).join(', ') + '.' : 'Sin solicitudes registradas.');
   return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
@@ -450,7 +451,7 @@ async function pedirDerecho(tipo) {
     render();
   } catch (e) { toast(e.message); }
 }
-async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
+async function consent(canal, v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({[canal]: v})}); toast((canal === 'sms' ? 'SMS' : 'WhatsApp') + (v ? ' activado' : ' desactivado')); } catch (e) { toast(e.message); } }
 async function guardarMiTelefono() {
   try {
     const r = await api('/perfil/telefono', {method:'POST', body:JSON.stringify({telefono:document.getElementById('mi-telefono').value})});

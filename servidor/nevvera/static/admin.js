@@ -25,7 +25,7 @@ async function personasHtml() {
         ? '<p class="mut">Se quitará el acceso a este local. El historial se conservará y la seudonimización seguirá el plazo de baja existente.</p>' +
           '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'supresion\')">Revocar acceso y resolver</button>'
         : '<p class="mut">Se retirará el consentimiento para avisos de WhatsApp en todos los locales de esta cuenta.</p>' +
-          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y resolver</button>';
+          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y SMS y resolver</button>';
     const rechazo = sinDatos || q.tipo === 'supresion' || q.tipo === 'oposicion'
       ? '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar solicitud</button>' : '';
     return '<div class="card"><div class="row"><b>' + esc(({rectificacion:'Rectificación',supresion:'Supresión',oposicion:'Oposición'})[q.tipo] || q.tipo) +
