@@ -385,7 +385,8 @@ async function vLocal() {
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
-  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
+  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="mut" for="mi-telefono">Teléfono para WhatsApp y SMS</label><input class="campo" id="mi-telefono" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="+56912345678" value="' + esc(y.telefono || '') + '"><button class="btn sm sec" onclick="guardarMiTelefono()">Guardar teléfono</button>' +
+    '<label class="sw" style="margin-top:14px"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(this.checked)"></label>' +
     '<p class="mut" style="margin-bottom:0">Solo con su consentimiento, y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
   h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
     blk('Mis datos', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
@@ -446,6 +447,13 @@ async function pedirDerecho(tipo) {
   } catch (e) { toast(e.message); }
 }
 async function consent(v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({whatsapp: v})}); toast(v ? 'WhatsApp activado' : 'WhatsApp desactivado, solo llegará el correo'); } catch (e) { toast(e.message); } }
+async function guardarMiTelefono() {
+  try {
+    const r = await api('/perfil/telefono', {method:'POST', body:JSON.stringify({telefono:document.getElementById('mi-telefono').value})});
+    S.yo.telefono = r.telefono;
+    render(); toast(r.telefono ? 'Teléfono guardado' : 'Teléfono retirado');
+  } catch(e) { toast(e.message); }
+}
 
 // Navegación y dibujo
 function pintarNav() {
