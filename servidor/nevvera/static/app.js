@@ -64,7 +64,7 @@ let actualizando = null;
 async function refrescar(periodica) {
   if (periodica && actualizando) return;
   while (actualizando) await actualizando;
-  if (S.yo?.requiere_dos_pasos) return;
+  if (S.yo?.privacidad_requerida || S.yo?.requiere_dos_pasos) return;   // el servidor respondería 403 a /estado
   let listo;
   actualizando = new Promise(r => { listo = r; });
   try { S.estado = await api('/estado'); S.off = S.estado.ahora - Date.now() / 1000; S.tras = Date.now(); S.conectado = true; }
@@ -523,23 +523,23 @@ setInterval(() => {
 })();
 
 function vPrivacidad() {
-  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión 1.0') +
+  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión ' + esc(S.yo.privacidad_vigente)) +
     '<section class="card"><p>Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
     blk('Datos que usamos', 'Nombre, correo, teléfono, rol, turno y local. No se solicita RUT, dirección, ubicación del personal, fotos ni datos de pago.') +
-    blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo o WhatsApp cuando corresponda.') +
-    blk('Uso de WhatsApp', 'Solo se envían avisos por WhatsApp si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
-    blk('Conservación y derechos', 'Los datos se conservan según las reglas de baja y retención. Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales.') +
+    blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo, WhatsApp o SMS cuando corresponda.') +
+    blk('Uso de WhatsApp y SMS', 'Solo se envían avisos por WhatsApp o SMS si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
+    blk('Conservación', 'Los datos se conservan según las reglas de baja y retención.') +
     blk('Responsable y encargado', 'El comercio que usa Nevvera es responsable del tratamiento de sus datos. Nevvera opera la plataforma como encargado del tratamiento.') +
     blk('Derechos', 'Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales. Las solicitudes quedan registradas y pueden ser atendidas por el dueño del local.') +
-    blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta y los avisos por correo por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
+    blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta, los SMS por Vonage y los correos por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
     '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
 }
 
 async function aceptarPrivacidad() {
   try {
-    await api('/privacidad/aceptar', {method:'POST', body:JSON.stringify({version:'1.0'})});
+    await api('/privacidad/aceptar', {method:'POST', body:JSON.stringify({version:S.yo.privacidad_vigente})});
     S.yo.privacidad_requerida = false;
-    S.yo.privacidad_version = '1.0';
+    S.yo.privacidad_version = S.yo.privacidad_vigente;
     await refrescar();
     go(S.yo.requiere_dos_pasos ? 'local' : 'inicio');
   } catch(e) { toast(e.message); }

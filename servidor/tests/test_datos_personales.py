@@ -235,7 +235,7 @@ def test_la_retencion_borra_lecturas_de_mas_de_12_meses_y_deja_la_media_horaria(
 def test_el_aviso_de_privacidad_se_pide_una_vez_y_se_guarda(env):
     h = env.usuario()
     yo = env.c.get("/api/yo", headers=h).json()
-    assert yo["privacidad_requerida"] is True
+    assert yo["privacidad_requerida"] is True and yo["privacidad_vigente"] == "1.0"
 
     r = env.c.post("/api/privacidad/aceptar", headers=h,
                    json={"version": "1.0"})

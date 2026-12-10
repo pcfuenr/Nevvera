@@ -116,11 +116,11 @@ class TickIn(BaseModel):
     ahora: int | None = None
 
 
-PRIVACIDAD_VERSION = "1.0"
+PRIVACIDAD_VERSION = "1.0"           # única fuente: el panel la lee de /api/yo
 
 
 class PrivacidadIn(BaseModel):
-    version: Literal["1.0"]
+    version: str = Field(max_length=20)
 
 
 def crear_app(cfg=None, reloj=time.time):
@@ -374,6 +374,7 @@ def crear_app(cfg=None, reloj=time.time):
                     "privacidad_requerida": u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None,
                     "privacidad_aceptada_ts": u.privacidad_aceptada_ts,
                     "privacidad_version": u.privacidad_version,
+                    "privacidad_vigente": PRIVACIDAD_VERSION,
                     "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
                     "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
                                  "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
@@ -760,6 +761,8 @@ def crear_app(cfg=None, reloj=time.time):
         ahora = int(app.state.reloj())
         with escribir() as db:
             u = usuario_de(db, request)
+            if datos.version != PRIVACIDAD_VERSION:
+                raise HTTPException(422, "Esa no es la versión vigente del aviso de privacidad")
             u.privacidad_aceptada_ts = ahora
             u.privacidad_version = datos.version
             servicio.registrar(db, "Consentimiento",
