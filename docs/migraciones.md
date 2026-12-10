@@ -17,6 +17,7 @@ Cierra el pendiente A7. Antes, `migrar()` solo agregaba columnas que admiten nul
 | `0007_totp_aes256` | No cambia el esquema: vuelve a cifrar `usuario.totp_secret` y `totp_pending` de Fernet (AES-128) a AES-256-GCM. Necesita el archivo de clave (`NEVVERA_SECRET_KEY_FILE`); si hay secretos y no lo encuentra, falla sin cambiar nada. La bajada los deja otra vez en Fernet. |
 | `0008_aviso_privacidad` | Agrega a `usuario` las columnas `privacidad_aceptada_ts` y `privacidad_version`, opcionales: quien no ha aceptado el aviso vigente lo ve al entrar y no puede usar el resto de la API. |
 | `0009_consentimiento_sms` | Agrega `usuario.consent_sms`, inicialmente desactivado para cuentas existentes; el historial queda en `consentimiento` con `canal = 'sms'`. |
+| `0010_reportes_emitidos` | Crea `reporte_emitido`: el SHA-256, el período y quién emitió cada reporte CSV, para que la verificación lo compare con lo emitido. |
 
 ## Qué casos están probados
 

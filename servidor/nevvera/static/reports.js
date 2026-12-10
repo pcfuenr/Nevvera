@@ -52,28 +52,48 @@ function tablasReporte(r) {
 }
 
 let solicitudHistorial = 0;
+const PERIODOS = {24: 'últimas 24 horas', 168: 'últimos 7 días', 720: 'últimos 30 días'};
+function rangoReporte() {
+  const desde = document.getElementById('rep-desde').value, hasta = document.getElementById('rep-hasta').value;
+  if (!desde || !hasta) { toast('Indique las dos fechas'); return; }
+  S.rangoRep = {desde, hasta};
+  render();
+}
 async function vHistorial() {
-  const solicitud = ++solicitudHistorial, usuario = S.yo, horas = S.horasRep;
+  const solicitud = ++solicitudHistorial, usuario = S.yo, horas = S.horasRep, rango = S.rangoRep;
   const actual = () => solicitud === solicitudHistorial && S.yo === usuario &&
-    S.view === 'historial' && S.horasRep === horas;
+    S.view === 'historial' && S.horasRep === horas && S.rangoRep === rango;
   if (!usuario) return '';
   let csvReporte = '', reporte = null;
   let h = hdr() + '<div class="col history-content">';
   if (usuario.rol !== 'lectura') {
-    const csv = await api('/reporte.csv?horas=' + horas);
+    let csv;
+    try {
+      csv = await api('/reporte.csv?' + (rango ? 'desde=' + rango.desde + '&hasta=' + rango.hasta : 'horas=' + horas));
+    } catch (e) {
+      if (!rango) throw e;
+      toast(e.message); S.rangoRep = null; return vHistorial();
+    }
     if (!actual()) return '';
     const r = datosReporte(csv);
     csvReporte = csv;
-    reporte = {datos: r, horas, local: S.estado?.local || usuario.local || '', generado: new Date().toISOString()};
+    const periodo = rango ? 'del ' + rango.desde + ' al ' + rango.hasta : PERIODOS[horas] || horas + ' horas';
+    reporte = {datos: r, horas, periodo, local: S.estado?.local || usuario.local || '', generado: new Date().toISOString()};
+    const boton = (n, txt) => { const on = !rango && horas === n;
+      return '<button class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" onclick="S.rangoRep=null;S.horasRep=' + n + ';render()">' + txt + '</button>'; };
     h += '<div class="report-heading"><div><h1>Historial</h1><p class="mut">Reportes y actividad de su local.</p></div></div>' +
       '<section class="card report-card" aria-labelledby="report-title"><div class="report-top"><div><span class="report-eyebrow">REPORTES</span><h2 id="report-title">Temperaturas y alertas</h2></div>' +
       '<div class="seg" role="group" aria-label="Período del reporte">' +
-      '<button class="' + (horas === 24 ? 'on' : '') + '" aria-pressed="' + (horas === 24) + '" onclick="S.horasRep=24;render()">24 h</button><button class="' + (horas === 168 ? 'on' : '') + '" aria-pressed="' + (horas === 168) + '" onclick="S.horasRep=168;render()">7 días</button></div></div>' +
+      boton(24, '24 h') + boton(168, '7 días') + boton(720, '30 días') + '</div></div>' +
+      '<details class="report-details report-range"' + (rango ? ' open' : '') + '><summary>Otro período (hasta 366 días)</summary>' +
+      '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><label>Desde <input type="date" id="rep-desde" value="' + esc(rango?.desde || '') + '"></label>' +
+      '<label>Hasta <input type="date" id="rep-hasta" value="' + esc(rango?.hasta || '') + '"></label>' +
+      '<button class="btn sm" onclick="rangoReporte()">Ver período</button></div><p class="mut" style="margin-bottom:0">Fechas en UTC, ambos días incluidos.</p></details>' +
       '<p class="mut report-description">Consulte el registro completo o guarde una copia para sus controles.</p>' +
-      '<div class="report-stats"><div><strong class="num">' + r.temperaturas.length + '</strong><span>registros horarios</span></div><div><strong class="num">' + r.alertas.length + '</strong><span>alertas registradas</span></div><div><strong>' + (horas === 24 ? '24 horas' : '7 días') + '</strong><span>período seleccionado</span></div></div>' +
+      '<div class="report-stats"><div><strong class="num">' + r.temperaturas.length + '</strong><span>registros horarios</span></div><div><strong class="num">' + r.alertas.length + '</strong><span>alertas registradas</span></div><div><strong>' + esc(periodo) + '</strong><span>período seleccionado</span></div></div>' +
       '<div class="report-actions"><button class="btn" onclick="imprimirReporte()">Imprimir / guardar PDF</button><button class="btn sec" onclick="descargar()">Descargar CSV</button></div>' +
       '<details class="report-details"><summary>Ver reporte completo</summary>' + tablasReporte(r) + '</details>' +
-      '<details class="report-details report-verification"><summary>Información de verificación</summary><p class="mut">Código SHA-256 incluido en el CSV para verificar su contenido.</p><div class="hash">' + esc(r.hash) + '</div></details></section>';
+      '<details class="report-details report-verification"><summary>Información de verificación</summary><p class="mut">Código SHA-256 incluido en el CSV. El servidor guarda el código de cada reporte que entrega: al verificar un archivo, el código tiene que coincidir con su contenido y con un reporte emitido.</p><div class="hash">' + esc(r.hash) + '</div></details></section>';
   } else h += '<div class="report-heading"><h1>Historial</h1><p class="mut">Actividad registrada en su local.</p></div>';
   const [ev, v] = await Promise.all([api('/bitacora?limite=60'), api('/bitacora/verificar')]);
   if (!actual()) return '';
@@ -96,7 +116,7 @@ function prepararImpresion() {
   const r = S.reporte, hoja = document.createElement('article');
   hoja.id = 'nevvera-print-report';
   hoja.className = 'printarea';
-  hoja.innerHTML = '<header class="report-print-header"><span>Nevvera · Cadena de frío</span><h1>Reporte de temperaturas y alertas</h1><p>' + esc(r.local) + '</p><div class="report-print-meta">Período: últimas ' + r.horas + ' horas · Generado: ' + esc(fechaReporte(r.generado)) + ' UTC</div></header>' +
+  hoja.innerHTML = '<header class="report-print-header"><span>Nevvera · Cadena de frío</span><h1>Reporte de temperaturas y alertas</h1><p>' + esc(r.local) + '</p><div class="report-print-meta">Período: ' + esc(r.periodo) + ' · Generado: ' + esc(fechaReporte(r.generado)) + ' UTC</div></header>' +
     tablasReporte(r.datos) + '<footer class="report-print-footer"><b>Verificación del CSV original</b><p>Este reporte presenta todos los registros del archivo exportado. El código siguiente corresponde al CSV original.</p><div class="hash">SHA-256: ' + esc(r.datos.hash) + '</div></footer>';
   document.body.appendChild(hoja);
   document.body.classList.add('printing-report');

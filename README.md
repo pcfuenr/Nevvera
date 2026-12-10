@@ -32,7 +32,9 @@ cd servidor && docker compose up --build        # http://localhost:8000 y HTTPS 
 # Respaldo cifrado diario (requiere la clave, ver docs/respaldos.md)
 cd servidor && python -m nevvera.respaldo clave secretos/respaldo.key && docker compose --profile respaldo up -d --build
 
-# Verificar que un reporte CSV no fue alterado (sale con código 0 si es íntegro)
+# Verificar que un reporte CSV no fue alterado (sale con código 0 si es íntegro). Fuera de línea solo revisa que el
+# código calce con el contenido; la verificación completa es POST /api/reporte/verificar, que además lo compara con
+# los reportes que emitió el servidor.
 cd servidor && python -m nevvera.verificar_reporte nevvera_reporte.csv
 
 # Pruebas del servidor (con cobertura)

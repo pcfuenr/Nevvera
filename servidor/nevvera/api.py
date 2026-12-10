@@ -3,6 +3,7 @@ import os
 import threading
 import time
 import secrets
+from datetime import datetime, timezone
 from typing import Literal
 from contextlib import asynccontextmanager, contextmanager
 import re
@@ -113,7 +114,7 @@ class RechazarDerechoIn(BaseModel):
 
 
 class TextoIn(BaseModel):
-    texto: str = Field(max_length=2_000_000)
+    texto: str = Field(max_length=6_000_000)      # un reporte de 366 días de varios equipos
 
 
 class TickIn(BaseModel):
@@ -577,11 +578,32 @@ def crear_app(cfg=None, reloj=time.time):
             return servicio.verificar_bitacora(db)
 
     @app.get("/api/reporte.csv", response_class=PlainTextResponse)
-    def reporte(request: Request, horas: int = 24):
-        with Session(engine) as db:
+    def reporte(request: Request, horas: int = 24, desde: str | None = None, hasta: str | None = None):
+        """Las últimas `horas` horas, o de `desde` a `hasta` (fechas AAAA-MM-DD en UTC, ambos días incluidos).
+        Como máximo 366 días. Cada reporte entregado queda guardado con su SHA-256 y en la bitácora."""
+        ahora = int(app.state.reloj())
+        inicio = fin = None
+        if desde or hasta:
+            try:
+                inicio = int(datetime.strptime(desde or "", "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+                fin = int(datetime.strptime(hasta or "", "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) + 86400
+            except ValueError:
+                raise HTTPException(422, "Indique desde y hasta como fechas AAAA-MM-DD")
+            if fin <= inicio:
+                raise HTTPException(422, "La fecha final es anterior a la inicial")
+            if fin - inicio > servicio.MAX_DIAS_REPORTE * 86400:
+                raise HTTPException(422, f"El período no puede pasar de {servicio.MAX_DIAS_REPORTE} días")
+            fin = min(fin, ahora // 3600 * 3600)          # solo horas completas: un día en curso no se reporta a medias
+            if fin <= inicio:
+                raise HTTPException(422, "El período todavía no tiene horas completas")
+        horas = max(1, min(horas, servicio.MAX_DIAS_REPORTE * 24))
+        with Session(engine) as db:                     # el CSV se arma sin el candado: no frena la ingesta
             u = usuario_de(db, request, ["dueno", "encargado"])
-            return PlainTextResponse(servicio.reporte_csv(db, cfg, u.local_id, int(app.state.reloj()),
-                                                          max(1, min(horas, 168))), media_type="text/csv")
+            local_id = u.local_id
+            texto = servicio.reporte_csv(db, cfg, local_id, ahora, horas, inicio, fin)
+        with escribir() as db:                         # solo para guardar el hash y la bitácora
+            emitido = servicio.registrar_reporte(db, db.get(Usuario, u.id), local_id, texto, ahora, horas, inicio, fin)
+            return PlainTextResponse(texto, media_type="text/csv", headers={"X-Reporte": str(emitido.id)})
 
     @app.post("/api/consentimiento")
     def consentimiento(datos: ConsentimientoIn, request: Request):
@@ -795,8 +817,10 @@ def crear_app(cfg=None, reloj=time.time):
 
     @app.post("/api/reporte/verificar")
     def verificar_reporte(datos: TextoIn):
-        """Abierto a cualquiera: solo comprueba el hash de un archivo, no entrega ni guarda datos."""
-        return servicio.verificar_reporte(datos.texto)
+        """Abierto a cualquiera: compara el hash del archivo con su contenido y con los reportes emitidos.
+        No entrega datos del reporte ni guarda nada."""
+        with Session(engine) as db:
+            return servicio.verificar_reporte(db, datos.texto)
 
     @app.post("/api/privacidad/aceptar")
     def aceptar_privacidad(datos: PrivacidadIn, request: Request):

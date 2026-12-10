@@ -1,4 +1,5 @@
 """Derechos de los titulares y consentimiento (Ley 21.719), verificador de reportes y retención de 12 meses."""
+import hashlib
 import os
 import subprocess
 import sys
@@ -6,7 +7,7 @@ import sys
 from sqlalchemy import select
 
 from nevvera import servicio
-from nevvera.modelos import (Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, SesionAcceso,
+from nevvera.modelos import (Alerta, Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, ReporteEmitido, SesionAcceso,
                              SolicitudDerecho, Usuario)
 from tests.conftest import T0
 
@@ -221,6 +222,72 @@ def test_el_verificador_por_api_distingue_un_reporte_alterado(env):
     assert env.c.post("/api/reporte/verificar", json={"texto": csv.replace("3.20", "9.90")}).json()["integro"] is False
     r = env.c.post("/api/reporte/verificar", json={"texto": "hora,equipo\n"}).json()
     assert r["integro"] is False and "sha256" in r["motivo"]
+
+
+def recalcular(csv, de, a):
+    """Lo que haría alguien que altera el reporte: cambia una cifra y vuelve a calcular el SHA-256."""
+    cuerpo = csv.rstrip("\n").rsplit("\n", 1)[0].replace(de, a)
+    return cuerpo + "\nsha256," + hashlib.sha256(cuerpo.encode()).hexdigest() + "\n"
+
+
+def test_un_reporte_alterado_con_el_hash_recalculado_no_pasa(env):
+    csv = reporte(env)
+    falso = recalcular(csv, "3.20", "4.10")
+    r = env.c.post("/api/reporte/verificar", json={"texto": falso}).json()
+    assert r["esperado"] == r["calculado"]                       # el código sí calza con el contenido...
+    assert r["integro"] is False and r["emitido"] is False       # ...pero el servidor nunca emitió ese reporte
+    assert "no emitió" in r["motivo"]
+    bueno = env.c.post("/api/reporte/verificar", json={"texto": csv}).json()
+    assert bueno["integro"] is True and bueno["emitido"] is True and bueno["reporte"]["n"] == 1
+
+
+def test_cada_reporte_emitido_queda_guardado_y_en_la_bitacora_sin_duplicar(env):
+    csv = reporte(env)
+    assert env.c.get("/api/reporte.csv", headers=env.usuario()).text == csv      # el mismo reporte otra vez
+    with env.db() as db:
+        emitidos = db.scalars(select(ReporteEmitido)).all()
+        assert len(emitidos) == 1 and emitidos[0].hash == csv.rstrip("\n").rsplit(",", 1)[1]
+        assert (emitidos[0].desde, emitidos[0].hasta) == (T0 - 24 * 3600, T0)
+    bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
+    assert sum(e["tipo"] == "Reporte" for e in bit) == 1
+    assert bit[0]["tipo"] == "Reporte" and "Reporte N.º 1 emitido" in bit[0]["texto"]
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario("dueno")).json()["integra"]
+
+
+def test_reporte_por_fechas_de_mas_de_7_dias(env):
+    env.enviar(3, T0 - 20 * 86400, T0 - 20 * 86400 + 3600, lambda ts: 3.2)    # lecturas de hace 20 días
+    env.enviar(3, T0 - 7200, T0 - 1, lambda ts: 3.2)
+    env.t = T0                                                                # T0 = 2024-10-28 15:00 UTC
+    h = env.usuario()
+    semana = env.c.get("/api/reporte.csv", headers=h, params={"horas": 168}).text
+    mes = env.c.get("/api/reporte.csv", headers=h, params={"desde": "2024-10-01", "hasta": "2024-10-28"})
+    assert mes.status_code == 200 and mes.headers["X-Reporte"]
+    assert "2024-10-08" in mes.text and "2024-10-08" not in semana
+    assert "2024-10-28 14:00" in mes.text and "2024-10-28 15:00" not in mes.text   # solo horas completas
+    largo = env.c.get("/api/reporte.csv", headers=h, params={"horas": 30 * 24}).text
+    assert "2024-10-08" in largo
+
+
+def test_el_periodo_registrado_cubre_la_alerta_de_la_hora_en_curso(env):
+    """Una alerta de hace minutos sale en el reporte y queda dentro del período guardado."""
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)                          # excursión de hace minutos
+    env.t = T0 + 600
+    csv = env.c.get("/api/reporte.csv", headers=env.usuario()).text
+    assert "excursion" in csv.split("\nalerta,", 1)[1]
+    with env.db() as db:
+        alerta = db.scalars(select(Alerta)).first()
+        emitido = db.scalars(select(ReporteEmitido)).one()
+        assert emitido.desde <= alerta.creada <= emitido.hasta == T0 + 600
+
+
+def test_reporte_por_fechas_rechaza_periodos_invalidos(env):
+    h = env.usuario()
+    for params in ({"desde": "2024-10-10"}, {"desde": "2024-10-10", "hasta": "ayer"},
+                   {"desde": "2024-10-10", "hasta": "2024-10-01"}, {"desde": "2023-01-01", "hasta": "2024-10-01"},
+                   {"desde": "2024-11-01", "hasta": "2024-11-02"}):
+        assert env.c.get("/api/reporte.csv", headers=h, params=params).status_code == 422, params
+    assert env.c.get("/api/reporte.csv", headers=env.usuario("lectura"), params={"desde": "2024-10-01",
+                                                                                 "hasta": "2024-10-02"}).status_code == 403
 
 
 def test_el_verificador_de_linea_de_comandos_usa_el_codigo_de_salida(env, tmp_path):
