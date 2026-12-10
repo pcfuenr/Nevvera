@@ -162,6 +162,8 @@ static void test_clasifica_las_respuestas_del_servidor() {
   assert(clasificar(400) == Respuesta::RECHAZADO);
   assert(clasificar(401) == Respuesta::REINTENTAR);         // token malo: no se bota nada, hay que corregir config.h
   assert(clasificar(429) == Respuesta::REINTENTAR && clasificar(408) == Respuesta::REINTENTAR);
+  assert(clasificar(404) == Respuesta::REINTENTAR && clasificar(405) == Respuesta::REINTENTAR);   // URL mal escrita
+  assert(clasificar(403) == Respuesta::REINTENTAR);
   assert(clasificar(500) == Respuesta::REINTENTAR && clasificar(502) == Respuesta::REINTENTAR);
   assert(clasificar(-1) == Respuesta::REINTENTAR);          // sin conexión (HTTPClient da negativos)
 }
@@ -192,7 +194,7 @@ static void test_despues_de_aislar_la_mala_vuelve_al_lote_completo() {
 }
 
 static void test_sin_red_o_con_error_del_servidor_no_se_bota_nada() {
-  int codigos[] = {-1, 401, 500, 503, 429};
+  int codigos[] = {-1, 401, 404, 405, 500, 503, 429};
   for (int c : codigos) {
     BufferCircular<2880> b;
     static Lectura lote[500];

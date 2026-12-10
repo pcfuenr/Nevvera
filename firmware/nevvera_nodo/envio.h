@@ -5,11 +5,13 @@
 
 enum class Respuesta { CONFIRMADO, REINTENTAR, RECHAZADO };
 
-// 200: el servidor guardó el lote. 401 (token), 408, 429, 5xx o sin red (código negativo): se reintenta después,
-// sin perder nada. Cualquier otro 4xx (422 por una hora adelantada, 413, 400) no se arregla reintentando igual.
+// 200: el servidor guardó el lote. 400, 413 y 422 dicen que el problema está en los datos (por ejemplo, una hora
+// adelantada) y reintentar igual no lo arregla. Todo lo demás se reintenta después sin perder nada: sin red
+// (código negativo), 401 (token), 404 o 405 (URL mal escrita en config.h), 429 o 5xx. Así un error de configuración
+// no bota el buffer.
 inline Respuesta clasificar(int codigo) {
   if (codigo == 200) return Respuesta::CONFIRMADO;
-  if (codigo >= 400 && codigo < 500 && codigo != 401 && codigo != 408 && codigo != 429) return Respuesta::RECHAZADO;
+  if (codigo == 400 || codigo == 413 || codigo == 422) return Respuesta::RECHAZADO;
   return Respuesta::REINTENTAR;
 }
 
