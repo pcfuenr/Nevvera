@@ -597,9 +597,12 @@ def crear_app(cfg=None, reloj=time.time):
             if fin <= inicio:
                 raise HTTPException(422, "El período todavía no tiene horas completas")
         horas = max(1, min(horas, servicio.MAX_DIAS_REPORTE * 24))
-        with escribir() as db:
+        with Session(engine) as db:                     # el CSV se arma sin el candado: no frena la ingesta
             u = usuario_de(db, request, ["dueno", "encargado"])
-            texto, emitido = servicio.emitir_reporte(db, cfg, u, u.local_id, ahora, horas, inicio, fin)
+            local_id = u.local_id
+            texto = servicio.reporte_csv(db, cfg, local_id, ahora, horas, inicio, fin)
+        with escribir() as db:                         # solo para guardar el hash y la bitácora
+            emitido = servicio.registrar_reporte(db, db.get(Usuario, u.id), local_id, texto, ahora, horas, inicio, fin)
             return PlainTextResponse(texto, media_type="text/csv", headers={"X-Reporte": str(emitido.id)})
 
     @app.post("/api/consentimiento")

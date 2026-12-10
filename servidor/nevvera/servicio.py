@@ -625,7 +625,7 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24, desde=None, hasta=None):
     filas = [["hora_utc", "equipo", "temperatura_media_C", "lecturas"]]
     if desde is None:
         h0, h1 = ahora // 3600 - horas, ahora // 3600
-        a0, a1 = ahora - horas * 3600, None
+        a0, a1 = ahora - horas * 3600, ahora + 1      # alertas hasta el momento de emitir, para no ocultar la última
     else:
         h0, h1, a0, a1 = desde // 3600, hasta // 3600, desde, hasta
     equipos = db.scalars(select(Equipo).where(Equipo.local_id == local_id).order_by(Equipo.id)).all()
@@ -635,8 +635,7 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24, desde=None, hasta=None):
                             .order_by(MediaHoraria.hora)):
             filas.append([_iso(m.hora * 3600), eq.nombre, f"{m.suma / m.n:.2f}", m.n])
     filas.append(["alerta", "equipo", "tipo", "creada_utc", "confirmada_utc", "t_conf_s", "causa", "acciones"])
-    filtro = [Alerta.creada >= a0] + ([Alerta.creada < a1] if a1 is not None else [])
-    for a in db.scalars(select(Alerta).where(*filtro).order_by(Alerta.id)):
+    for a in db.scalars(select(Alerta).where(Alerta.creada >= a0, Alerta.creada < a1).order_by(Alerta.id)):
         eq = db.get(Equipo, a.equipo_id)
         if eq.local_id != local_id:
             continue
@@ -650,23 +649,23 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24, desde=None, hasta=None):
     return cuerpo + "\nsha256," + sha(cuerpo) + "\n"
 
 
-def emitir_reporte(db, cfg, usuario, local_id, ahora, horas=24, desde=None, hasta=None):
-    """Genera el reporte y guarda su SHA-256 para que la verificación lo compare con lo emitido.
+def registrar_reporte(db, usuario, local_id, texto, ahora, horas=24, desde=None, hasta=None):
+    """Guarda el SHA-256 de un reporte ya generado, para que la verificación lo compare con lo emitido.
+    Va aparte de reporte_csv para que el CSV se arme sin tomar el candado de escritura.
     Un reporte idéntico a uno ya emitido (mismo local y mismo hash) no se vuelve a registrar."""
-    texto = reporte_csv(db, cfg, local_id, ahora, horas, desde, hasta)
     codigo = texto.rstrip("\n").rsplit(",", 1)[1]
     if desde is None:
-        desde, hasta = (ahora // 3600 - horas) * 3600, ahora // 3600 * 3600
+        desde, hasta = ahora - horas * 3600, ahora     # el período de las alertas; las temperaturas, en horas completas
     previo = db.scalars(select(ReporteEmitido).where(ReporteEmitido.local_id == local_id,
                                                      ReporteEmitido.hash == codigo)).first()
     if previo:
-        return texto, previo
+        return previo
     r = ReporteEmitido(local_id=local_id, usuario_id=usuario.id, desde=desde, hasta=hasta, hash=codigo, ts=ahora)
     db.add(r)
     db.flush()
     registrar(db, "Reporte", f"Reporte N.º {r.id} emitido ({_iso(desde)} a {_iso(hasta)} UTC), SHA-256 {codigo[:12]}…",
               actor_usuario(usuario), ahora, local_id)
-    return texto, r
+    return r
 
 
 # Datos personales (Ley 21.719) y retención

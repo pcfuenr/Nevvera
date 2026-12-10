@@ -7,7 +7,7 @@ import sys
 from sqlalchemy import select
 
 from nevvera import servicio
-from nevvera.modelos import (Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, ReporteEmitido, SesionAcceso,
+from nevvera.modelos import (Alerta, Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, ReporteEmitido, SesionAcceso,
                              SolicitudDerecho, Usuario)
 from tests.conftest import T0
 
@@ -266,6 +266,18 @@ def test_reporte_por_fechas_de_mas_de_7_dias(env):
     assert "2024-10-28 14:00" in mes.text and "2024-10-28 15:00" not in mes.text   # solo horas completas
     largo = env.c.get("/api/reporte.csv", headers=h, params={"horas": 30 * 24}).text
     assert "2024-10-08" in largo
+
+
+def test_el_periodo_registrado_cubre_la_alerta_de_la_hora_en_curso(env):
+    """Una alerta de hace minutos sale en el reporte y queda dentro del período guardado."""
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)                          # excursión de hace minutos
+    env.t = T0 + 600
+    csv = env.c.get("/api/reporte.csv", headers=env.usuario()).text
+    assert "excursion" in csv.split("\nalerta,", 1)[1]
+    with env.db() as db:
+        alerta = db.scalars(select(Alerta)).first()
+        emitido = db.scalars(select(ReporteEmitido)).one()
+        assert emitido.desde <= alerta.creada <= emitido.hasta == T0 + 600
 
 
 def test_reporte_por_fechas_rechaza_periodos_invalidos(env):
