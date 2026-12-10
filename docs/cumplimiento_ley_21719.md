@@ -23,6 +23,7 @@ Solo se tratan datos de las personas que operan el sistema. No hay datos de clie
 | Solicitudes de derechos | `solicitud_derecho` | Responder y demostrar la respuesta | Obligación legal | Sin borrado |
 | Destino y texto de cada aviso | `outbox.jsonl` (solo modo simulado) y los registros de Meta y del correo | Enviar el aviso | Igual que el canal | El archivo simulado se rota a los 5 MB o 15 días y los rotados se borran a los 15 días: ningún aviso dura más de 30 días (B8 resuelta) |
 | Respaldos cifrados | volumen `respaldos` | Continuidad | Seguridad | 14 días. Un dato seudonimizado sigue en los respaldos anteriores hasta que rotan |
+| Copia externa de los respaldos cifrados | Azure Blob Storage, en una región distinta de la del VPS (`NEVVERA_BACKUP_SUBIR_URL`, ver `docs/respaldos.md`) | Continuidad si se pierde el VPS | Seguridad | 30 días (regla de *Lifecycle management*). Van cifrados y la clave no sale del VPS: Azure guarda los archivos pero no puede leerlos. Si la región está fuera de Chile, es transferencia internacional (ver B10) |
 
 Los textos que van a WhatsApp y al correo nombran al equipo y la temperatura, no a personas.
 
@@ -103,7 +104,7 @@ Quien sigue con acceso en otro local no se seudonimiza.
 | B7 | La nota de 140 caracteres puede contener datos personales escritos por el usuario | Advertencia junto al campo o quitar la nota | S |
 | B8 | `outbox.jsonl` (modo simulado) guarda destinos y textos sin rotación | Resuelta: se rota por tamaño (5 MB) y por antigüedad (15 días), se guardan 3 rotados y se borran a los 15 días (`canales.py`, `test_canales.py`). Se ajusta con `NEVVERA_OUTBOX_MAX_MB`, `_CONSERVAR` y `_DIAS` | S |
 | B9 | Los registros de Caddy y uvicorn guardan direcciones IP sin plazo definido | Resuelta: Caddy rota sus accesos y los borra a los 30 días, uvicorn ya no registra accesos (`--no-access-log` en el `Dockerfile`) y los registros de cada contenedor tienen tope de 3 archivos de 10 MB (`docker-compose.yml`) | S |
-| B10 | Transferencia internacional a Meta y Google: el E1 exige cláusulas contractuales tipo | Trámite contractual, no código. Mencionarlo en la política de privacidad | Fuera del software |
+| B10 | Transferencia internacional a Meta, Google y, si la copia de respaldos queda en una región fuera de Chile, Azure: el E1 exige cláusulas contractuales tipo | Trámite contractual, no código. Mencionarlo en la política de privacidad | Fuera del software |
 
 ## 6. Cambios hechos en esta entrega
 

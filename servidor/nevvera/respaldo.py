@@ -320,13 +320,18 @@ def principal(argv=None):
             print("Restaurado. Revise la bitácora en el panel (Historial > Verificar) antes de volver a operar.")
         elif a.orden == "ciclo":
             while True:
-                try:
+                archivo = None
+                try:                         # un respaldo o una copia fallida no detiene los siguientes
                     archivo = crear(a.url, clave, a.dir, a.conservar)
                     print(archivo, flush=True)
                     if a.subir:
                         print(f"Subido a {subir(archivo, a.subir)}", flush=True)
-                except Exception as e:       # un respaldo o una copia fallida no detiene los siguientes
-                    print(f"respaldo fallido: {e}", file=sys.stderr, flush=True)
+                except Exception as e:
+                    if archivo:              # el respaldo local quedó; solo falló la copia afuera
+                        print(f"Copia externa fallida (el respaldo local {archivo} sí quedó): {e}",
+                              file=sys.stderr, flush=True)
+                    else:
+                        print(f"respaldo fallido: {e}", file=sys.stderr, flush=True)
                 time.sleep(a.cada)
     except RespaldoInvalido as e:
         print(f"Respaldo inválido: {e}", file=sys.stderr)
