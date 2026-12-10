@@ -4,10 +4,11 @@
 #
 # 1. Reversa automática: despliega una versión que no arranca (un commit local, nunca se sube a GitHub) con el mismo
 #    servidor/despliegue/desplegar.sh que usa el CI, y cronometra hasta que vuelve a responder la versión anterior.
-# 2. Reversa manual: despliega de verdad la versión previa de main (el primer padre de HEAD), como se haría a mano si
-#    una versión pasa /api/salud pero trae un error, y cronometra hasta que responde. Después vuelve a la actual y
-#    también lo cronometra. Se salta si entre las dos versiones hay migraciones: bajar el código con la base ya
-#    migrada no arranca.
+# 2. Reversa manual: despliega de verdad la versión previa de la app, como se haría a mano si una versión pasa
+#    /api/salud pero trae un error, y cronometra hasta que responde. Después vuelve a la actual y también lo
+#    cronometra. La versión previa es la de main antes del último merge que cambió la app (servidor/nevvera,
+#    requirements.txt o Dockerfile): si el código fuera igual, Docker no recrea el contenedor y no se mide nada.
+#    Se salta si entre las dos versiones hay migraciones: bajar el código con la base ya migrada no arranca.
 # Un sondeo cada segundo a https://DOMINIO/api/salud, con marca de tiempo, mide cuánto tiempo no respondió.
 #
 # Toma el mismo candado que solo_despliegue.sh (~/despliegue.lock): si el CI quiere desplegar mientras se mide,
@@ -29,7 +30,9 @@ url="https://$NEVVERA_DOMINIO/api/salud"
 curl -fsS -m 5 "$url" >/dev/null || { echo "El servidor no responde antes de medir: no se mide." >&2; exit 1; }
 
 anterior=$(git rev-parse HEAD)
-previa=$(git rev-parse "$anterior^1")
+app="servidor/nevvera servidor/requirements.txt servidor/Dockerfile"
+ultimo_cambio=$(git log --first-parent -1 --format=%H "$anterior" -- $app)
+previa=$(git rev-parse "$ultimo_cambio^1")
 salida="$HOME/reversa_$(date +%Y%m%d_%H%M%S).txt"
 sondeo=$(mktemp)
 rota=""
@@ -90,6 +93,9 @@ sleep 5
 if [ -n "$(git diff --name-only "$previa" "$anterior" -- servidor/nevvera/migraciones)" ]; then
   manual="no se midió: entre $(git rev-parse --short "$previa") y $(git rev-parse --short "$anterior") hay migraciones"
   t2=0; t3=0; t4=0; t5=0
+elif git diff --quiet "$previa" "$anterior" -- $app; then
+  manual="no se midió: $(git rev-parse --short "$previa") tiene el mismo código de la app que la actual"
+  t2=0; t3=0; t4=0; t5=0
 else
   t2=$(date +%s)
   desplegar_version "$previa" "$anterior" >/dev/null
@@ -100,7 +106,8 @@ else
   desplegar_version "$anterior" "$previa" >/dev/null
   esperar
   t5=$(date +%s)
-  manual="a $(git log --oneline -1 "$previa"): $((t3 - t2)) s, sin responder ≈ $(caido_s "$t2" "$t3") s"
+  recreado=$(docker inspect -f '{{.State.StartedAt}}' servidor-app-1)
+  manual="a $(git log --oneline -1 "$previa"): $((t3 - t2)) s, sin responder ≈ $(caido_s "$t2" "$t3") s (contenedor iniciado $recreado)"
   manual="$manual"$'\n'"   De vuelta a la actual: $((t5 - t4)) s, sin responder ≈ $(caido_s "$t4" "$t5") s"
 fi
 sleep 3
