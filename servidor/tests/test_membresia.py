@@ -220,3 +220,47 @@ def test_la_seudonimizacion_se_hace_una_sola_vez(env):
     retencion(env)
     bit = env.c.get("/api/bitacora", headers=DUENO, params={"limite": 500}).json()
     assert sum(e["tipo"] == "Datos personales" for e in bit) == 1
+
+
+def test_telefono_se_valida_guarda_y_queda_en_la_bitacora(env):
+    assert env.c.post("/api/perfil/telefono", headers=env.usuario(),
+                      json={"telefono": "123"}).status_code == 422
+
+    r = env.c.post("/api/perfil/telefono", headers=env.usuario(),
+                   json={"telefono": "9 1234 5678"})
+    assert r.status_code == 200 and r.json()["telefono"] == "+56912345678"
+
+    r = env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=DUENO,
+                   json={"telefono": "+56 9 8765 4321"})
+    assert r.status_code == 200 and r.json()["telefono"] == "+56987654321"
+
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono == "+56987654321"
+        assert db.get(Usuario, 2).consent_wa is True
+
+    bit = env.c.get("/api/bitacora", headers=DUENO).json()
+    assert bit[0]["tipo"] == "Datos personales"
+    assert "Teléfono" in bit[0]["texto"]
+
+
+def test_telefono_opcional_se_guarda_al_agregar_miembro(env):
+    r = env.c.post("/api/miembros", headers=DUENO,
+                   json={"nombre": "Ana Pérez", "rol": "lectura", "telefono": "+56911112222"})
+    assert r.status_code == 201
+    persona = miembros(env)["Ana Pérez"]
+    assert persona["telefono"] == "+56911112222"
+
+
+def test_solo_el_dueno_edita_el_telefono_de_otro_miembro(env):
+    assert env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=env.usuario("encargado1"),
+                      json={"telefono": "+56911112222"}).status_code == 403
+    assert env.c.post("/api/perfil/telefono", headers=env.usuario("encargado1"),
+                      json={"telefono": "+56911112222"}).status_code == 200
+
+
+def test_no_se_carga_telefono_a_quien_ya_no_tiene_acceso(env):
+    assert env.c.post(f"/api/miembros/{JAVIERA}/revocar", headers=DUENO).status_code == 200
+    r = env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=DUENO, json={"telefono": "+56911112222"})
+    assert r.status_code == 409
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono != "+56911112222"
