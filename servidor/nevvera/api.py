@@ -762,6 +762,8 @@ def crear_app(cfg=None, reloj=time.time):
             membresia = db.get(Membresia, membresia_id)
             if not membresia or membresia.local_id != dueno.local_id:
                 raise HTTPException(404, "Persona no encontrada")
+            if not membresia.activa:                # revocada o seudonimizada: no se le vuelven a cargar datos
+                raise HTTPException(409, "La persona ya no tiene acceso a este local")
             persona = db.get(Usuario, membresia.usuario_id)
             persona.telefono = telefono
             accion = "actualizado" if telefono else "retirado"

@@ -227,3 +227,11 @@ def test_solo_el_dueno_edita_el_telefono_de_otro_miembro(env):
                       json={"telefono": "+56911112222"}).status_code == 403
     assert env.c.post("/api/perfil/telefono", headers=env.usuario("encargado1"),
                       json={"telefono": "+56911112222"}).status_code == 200
+
+
+def test_no_se_carga_telefono_a_quien_ya_no_tiene_acceso(env):
+    assert env.c.post(f"/api/miembros/{JAVIERA}/revocar", headers=DUENO).status_code == 200
+    r = env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=DUENO, json={"telefono": "+56911112222"})
+    assert r.status_code == 409
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono != "+56911112222"

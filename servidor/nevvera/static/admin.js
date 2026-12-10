@@ -38,7 +38,7 @@ async function personasHtml() {
     '<label class="mut" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
     '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
     '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
-    '<label class="mut" for="mb-telefono">Teléfono para WhatsApp (opcional)</label><input class="campo" id="mb-telefono" inputmode="tel" maxlength="32" placeholder="+56912345678">' +
+    '<label class="mut" for="mb-telefono">Teléfono para WhatsApp y SMS (opcional)</label><input class="campo" id="mb-telefono" inputmode="tel" maxlength="32" placeholder="+56912345678">' +
     '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
     '<details class="card"><summary>Solicitudes de datos (' + solicitudes.length + ' pendientes)</summary>' +
     (solicitudes.length ? solicitudes.map(solicitud).join('') : '<p class="mut">No hay solicitudes pendientes.</p>') + '</details>' +
@@ -115,10 +115,28 @@ async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevo
 async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
 async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
+function accionesEquipo(q) {
+  return ' ' + (q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
+    : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>') +
+    ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' +
+    '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el nodo se desconecte.') + '</p>';
+}
+async function cambiarEquipo(id, accion) {
+  const q = eqDe(id);
+  if (!q) { render(); toast('Ese equipo ya no está en el local'); return; }
+  if (accion === 'pausar' && !confirm('¿Pausar ' + q.nombre + '? No recibirá avisos de este equipo hasta reanudarlo y se cerrarán sus alertas abiertas.')) return;
+  if (accion === 'eliminar' && !confirm('¿Eliminar ' + q.nombre + '? Su nodo dejará de funcionar y no se puede deshacer. El historial se conserva en los reportes.')) return;
+  try {
+    await api('/equipos/' + id + '/' + accion, {method: 'POST'});
+    if (accion === 'eliminar' && S.nuevoNodo && S.nuevoNodo.id === id) S.nuevoNodo = null;
+    await refrescar(); render();
+    toast({pausar: 'Equipo pausado', reanudar: 'Equipo reanudado', eliminar: 'Equipo eliminado'}[accion]);
+  } catch (e) { toast(e.message); }
+}
 async function editarTelefonoMiembro(id) {
   const m = (S.miembros || []).find(x => x.id === id);
   if (!m) return;
-  const telefono = prompt('Teléfono para WhatsApp (+569...; vacío para retirar):', m.telefono || '');
+  const telefono = prompt('Teléfono para WhatsApp y SMS (+569...; vacío para retirar):', m.telefono || '');
   if (telefono === null) return;
   try {
     await api('/miembros/' + id + '/telefono', {method:'POST', body:JSON.stringify({telefono})});
