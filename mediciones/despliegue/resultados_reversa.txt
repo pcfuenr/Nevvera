@@ -1,0 +1,10 @@
+Reversa del despliegue en el VPS (meta <= 5 min). Medido en la VM el 10/12/2026 04:47 sobre df161c4.
+
+1. Reversa automática (versión que no arranca, desplegar.sh del CI): volvió sola a la versión anterior.
+   Desde el despliegue de la versión rota hasta que responde la anterior: 79 s
+   Sin responder: ≈ 72 s (incluye ~60 s que desplegar.sh espera a /api/salud antes de volver atrás)
+2. Reversa manual (desplegar la versión previa de la app) a 89e08b2: 16 s, sin responder ≈ 3 s (contenedor recreado: sí)
+   De vuelta a la actual: 24 s, sin responder ≈ 11 s (contenedor recreado: sí)
+
+Resultado: CUMPLE la meta de reversa.
+En producción la reversa manual además necesita revertir el commit en GitHub; si no, el próximo despliegue del CI vuelve a subir la versión con error.
