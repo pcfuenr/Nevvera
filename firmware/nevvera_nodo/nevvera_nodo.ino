@@ -41,7 +41,7 @@ float leer_sensor() {
 
 static const uint32_t PASO_S = 30;
 static const size_t LOTE_MAX = 500;
-BufferCircular<2880> buffer;                             // 24h de respaldo
+BufferCircular<CAPACIDAD_BUFFER> buffer;                 // 24 h de respaldo y un margen
 AlarmaLocal alarma(LIMITE_CENTI, TOLERANCIA_S);
 static Lectura lote[LOTE_MAX];                           // fuera de la pila: son 6 KB y la de loop() tiene 8 KB
 EnvioPorLotes envio(LOTE_MAX);

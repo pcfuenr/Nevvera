@@ -222,7 +222,63 @@ static void test_el_envio_respeta_el_maximo_de_intentos_por_ciclo() {
   assert(b.cantidad() == 0 && srv.aceptadas == 2879 && envio.rechazadas() == 1);
 }
 
+// Corte de WiFi simulado en el PC: 1 h normal, el corte, y 2 h normales. En cada ciclo de 30 s se mide y se intenta
+// enviar como en loop(). Durante el corte el servidor no responde (código negativo, como HTTPClient sin red).
+struct ResultadoCorte {
+  uint32_t generadas, recibidas, perdidas_buffer, ciclos_para_ponerse_al_dia;
+};
+
+static ResultadoCorte simular_corte(uint32_t minutos_corte) {
+  BufferCircular<CAPACIDAD_BUFFER> b;
+  static Lectura lote[500];
+  ServidorFalso srv;
+  EnvioPorLotes envio(500);
+  uint32_t antes = 120, corte = minutos_corte * 2, despues = 240, t = 1800000000u;
+  ResultadoCorte r{0, 0, 0, 0};
+  for (uint32_t k = 0; k < antes + corte + despues; k++, t += 30) {
+    b.agregar(lect(t, 320));
+    r.generadas++;
+    bool sin_red = k >= antes && k < antes + corte;
+    srv.caido = sin_red ? -1 : 0;
+    envio.enviar(b, lote, srv, 12);
+    if (!sin_red && k >= antes + corte && b.cantidad() > 0) r.ciclos_para_ponerse_al_dia++;
+  }
+  assert(b.cantidad() == 0);                     // al final no queda nada pendiente
+  r.recibidas = srv.aceptadas;
+  r.perdidas_buffer = b.perdidas();
+  printf("  corte de %4u min: %5u lecturas, %5u recibidas, %4u perdidas, al dia en %u ciclo(s) extra\n",
+         (unsigned)minutos_corte, (unsigned)r.generadas, (unsigned)r.recibidas,
+         (unsigned)(r.generadas - r.recibidas), (unsigned)r.ciclos_para_ponerse_al_dia);
+  return r;
+}
+
+static void test_cortes_de_wifi_de_1h_4h_y_24h_no_pierden_lecturas() {
+  uint32_t minutos[] = {60, 240, 1440};
+  for (uint32_t m : minutos) {
+    ResultadoCorte r = simular_corte(m);
+    assert(r.recibidas == r.generadas && r.perdidas_buffer == 0);
+    assert(r.ciclos_para_ponerse_al_dia == 0);   // el atraso se envía en el primer ciclo con red
+  }
+}
+
+static void test_un_corte_de_25h_pierde_solo_lo_que_no_cabe() {
+  ResultadoCorte r = simular_corte(1500);        // 3000 lecturas sin red, más la que se toma al volver
+  assert(r.generadas - r.recibidas == 3001 - CAPACIDAD_BUFFER && r.perdidas_buffer == 3001 - CAPACIDAD_BUFFER);
+}
+
+static void test_si_se_corta_la_luz_el_buffer_en_ram_se_pierde() {
+  // Hoy el buffer vive en RAM (issue #43): un reinicio durante el corte bota todo lo pendiente.
+  BufferCircular<CAPACIDAD_BUFFER>* b = new BufferCircular<CAPACIDAD_BUFFER>();
+  for (uint32_t i = 0; i < 240; i++) b->agregar(lect(1800000000u + i * 30, 320));   // 2 h sin red
+  assert(b->cantidad() == 240);
+  delete b;                                      // corte de luz: la ESP32 parte con la RAM vacía
+  b = new BufferCircular<CAPACIDAD_BUFFER>();
+  assert(b->cantidad() == 0);
+  delete b;
+}
+
 int main() {
+  setvbuf(stdout, nullptr, _IONBF, 0);
   test_24h_caben_en_2880();
   test_lleno_pisa_la_mas_vieja_y_cuenta_perdidas();
   test_orden_y_descarte_por_lotes();
@@ -242,6 +298,9 @@ int main() {
   test_despues_de_aislar_la_mala_vuelve_al_lote_completo();
   test_sin_red_o_con_error_del_servidor_no_se_bota_nada();
   test_el_envio_respeta_el_maximo_de_intentos_por_ciclo();
-  printf("19 pruebas del firmware OK\n");
+  test_cortes_de_wifi_de_1h_4h_y_24h_no_pierden_lecturas();
+  test_un_corte_de_25h_pierde_solo_lo_que_no_cabe();
+  test_si_se_corta_la_luz_el_buffer_en_ram_se_pierde();
+  printf("22 pruebas del firmware OK\n");
   return 0;
 }
