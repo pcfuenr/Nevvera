@@ -39,6 +39,8 @@ El rol se toma de la membresía de la persona en el local de su sesión. Una per
 | Ver y verificar la bitácora | `GET /api/bitacora`, `/bitacora/verificar` | Sí | Sí | Sí | `test_integridad_y_seguridad.py` |
 | Cambiar límites y tolerancia | `PUT /api/equipos/{id}/regla` | Sí | No (403, queda en la bitácora) | No (403) | `test_integridad_y_seguridad.py` |
 | Agregar equipos y nodos | `POST /api/equipos` | Sí | No (403) | No (403) | `test_coherencia_e1.py` |
+| Pausar y reanudar un equipo (no avisa mientras está en pausa) | `POST /api/equipos/{id}/pausar`, `reanudar` | Sí | Sí, queda en la bitácora con su nombre | No (403, queda en la bitácora) | `test_pausa_y_baja.py` |
+| Eliminar un equipo | `POST /api/equipos/{id}/eliminar` | Sí | No (403) | No (403) | `test_pausa_y_baja.py` |
 | Renombrar el local | `PUT /api/local` | Sí | No (403) | No (403) | Sin prueba automática |
 | Ver, dar y quitar acceso a personas | `GET/POST /api/miembros`, `POST /api/miembros/{id}/revocar` | Sí, solo encargados y lectura | No | No | `test_membresia.py` |
 | Activar la verificación en dos pasos | `POST /api/auth/totp/*` | Sí (obligatoria fuera de demo) | No | No | `test_coherencia_e1.py` |

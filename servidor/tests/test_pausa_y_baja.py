@@ -159,16 +159,42 @@ def test_eliminar_invalida_el_nodo_y_conserva_la_historia(env):
     assert integra(env)
 
 
-@pytest.mark.parametrize("ruta", ["pausar", "reanudar", "eliminar"])
-def test_solo_el_dueno_del_local_pausa_o_elimina(env, ruta):
-    assert env.c.post(f"/api/equipos/3/{ruta}").status_code == 401
-    assert accion(env, ruta, quien="encargado1").status_code == 403
-    assert accion(env, ruta, quien="lectura").status_code == 403
+def otro_local(env, rol):
+    """Una persona con el rol indicado en otro local, con la clave "otro"."""
     with env.db() as db:
-        loc, otro = Local(nombre="Otro local"), Usuario(nombre="Otro dueño", key_hash=servicio.sha("otro"))
+        loc, otro = Local(nombre="Otro local"), Usuario(nombre="Otra persona", key_hash=servicio.sha("otro"))
         db.add_all([loc, otro])
         db.flush()
-        db.add(Membresia(usuario_id=otro.id, local_id=loc.id, rol="dueno", activa=True, desde=T0))
+        db.add(Membresia(usuario_id=otro.id, local_id=loc.id, rol=rol, activa=True, desde=T0))
         db.commit()
-    assert env.c.post(f"/api/equipos/3/{ruta}", headers={"x-api-key": "otro"}).status_code == 404
+    return {"x-api-key": "otro"}
+
+
+def test_el_encargado_pausa_y_reanuda_y_queda_en_la_bitacora(env):
+    assert accion(env, "pausar", quien="encargado1").status_code == 200
+    assert equipo(env)["pausado"]
+    assert accion(env, "reanudar", quien="encargado1").status_code == 200
     assert not equipo(env)["pausado"]
+    bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
+    for texto in ("pausado", "reanudado"):
+        assert any(e["tipo"] == "Configuración" and f"Equipo 3 {texto}" in e["texto"]
+                   and e["actor"] == "Javiera Soto (Encargado)" for e in bit)
+    assert integra(env)
+
+
+@pytest.mark.parametrize("ruta", ["pausar", "reanudar"])
+def test_lectura_no_pausa_ni_reanuda_y_el_intento_queda_auditado(env, ruta):
+    assert env.c.post(f"/api/equipos/3/{ruta}").status_code == 401
+    assert accion(env, ruta, quien="lectura").status_code == 403
+    bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
+    assert any(e["tipo"] == "Acceso denegado" and f"/api/equipos/3/{ruta}" in e["texto"] for e in bit)
+    assert env.c.post(f"/api/equipos/3/{ruta}", headers=otro_local(env, "encargado")).status_code == 404
+    assert not equipo(env)["pausado"]
+
+
+def test_solo_el_dueno_del_local_elimina(env):
+    assert env.c.post("/api/equipos/3/eliminar").status_code == 401
+    assert accion(env, "eliminar", quien="encargado1").status_code == 403
+    assert accion(env, "eliminar", quien="lectura").status_code == 403
+    assert env.c.post("/api/equipos/3/eliminar", headers=otro_local(env, "dueno")).status_code == 404
+    assert equipo(env) is not None
