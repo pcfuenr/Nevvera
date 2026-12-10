@@ -16,6 +16,7 @@ Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
 | `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
 | `mediciones/confiabilidad/` | Modelo de disponibilidad serie-paralelo de la cadena de aviso (requisito 4), con sensibilidad y simulación Monte Carlo. Valores supuestos. |
 | `mediciones/respaldo/` | Tiempo de respaldo y restauración cifrados con 30 días de 120 nodos. Datos sintéticos. |
+| `mediciones/despliegue/` | Tiempos de despliegue reales del CI en el VPS y medición de la reversa (RNF-P-3). |
 | `docs/defectos.md` | Registro de defectos corregidos y pendientes abiertos. |
 | `docs/migraciones.md` | Migraciones de la base con Alembic y cómo agregar una. |
 | `docs/respaldos.md` | Respaldos cifrados: puesta en marcha, restauración y simulacro. |

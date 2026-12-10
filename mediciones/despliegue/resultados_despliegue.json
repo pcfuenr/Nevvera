@@ -1,0 +1,160 @@
+{
+  "resumen": {
+    "despliegues": 18,
+    "fallidos": 0,
+    "desde": "2026-11-16",
+    "hasta": "2026-12-10",
+    "job_mediana_s": 29.5,
+    "job_max_s": 116.0,
+    "total_mediana_s": 158.5,
+    "total_max_s": 711.0,
+    "meta_s": 900,
+    "cumple": true
+  },
+  "despliegues": [
+    {
+      "commit": "3b50674",
+      "titulo": "Merge pull request #88 from pcfuenr/T-B12-pruebas-panel",
+      "push": "2026-12-10T02:45:51Z",
+      "inicio": "2026-12-10T02:48:13Z",
+      "fin": "2026-12-10T02:48:35Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "06fa7a4",
+      "titulo": "Merge pull request #87 from pcfuenr/T-B7-limite-sincronizado",
+      "push": "2026-12-10T02:45:39Z",
+      "inicio": "2026-12-10T02:47:49Z",
+      "fin": "2026-12-10T02:48:10Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "89e08b2",
+      "titulo": "Merge pull request #86 from pcfuenr/T-B2-cortes-wifi",
+      "push": "2026-12-10T02:45:27Z",
+      "inicio": "2026-12-10T02:47:17Z",
+      "fin": "2026-12-10T02:47:28Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "8fe0832",
+      "titulo": "Merge pull request #85 from pcfuenr/T-B6-lote-rechazado",
+      "push": "2026-12-10T02:45:13Z",
+      "inicio": "2026-12-10T02:47:35Z",
+      "fin": "2026-12-10T02:47:46Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "9308b47",
+      "titulo": "Merge pull request #84 from pcfuenr/T-B8-ciclo-30s",
+      "push": "2026-12-10T02:45:01Z",
+      "inicio": "2026-12-10T02:46:52Z",
+      "fin": "2026-12-10T02:47:15Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "251a03c",
+      "titulo": "Merge pull request #78 from pcfuenr/t-n4-rotacion-registros",
+      "push": "2026-12-09T20:31:30Z",
+      "inicio": "2026-12-09T20:33:18Z",
+      "fin": "2026-12-09T20:33:56Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "f12590f",
+      "titulo": "Merge pull request #77 from pcfuenr/t-n3-totp-aes256",
+      "push": "2026-12-09T20:27:42Z",
+      "inicio": "2026-12-09T20:29:49Z",
+      "fin": "2026-12-09T20:30:40Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "96b4b0a",
+      "titulo": "Merge pull request #75 from pcfuenr/t-n5-ver-mis-datos",
+      "push": "2026-12-09T03:21:21Z",
+      "inicio": "2026-12-09T03:23:32Z",
+      "fin": "2026-12-09T03:24:30Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "c1b85c0",
+      "titulo": "Merge pull request #74 from pcfuenr/t-n1-recuperar-acceso",
+      "push": "2026-12-09T03:12:48Z",
+      "inicio": "2026-12-09T03:14:56Z",
+      "fin": "2026-12-09T03:15:51Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "b4d166d",
+      "titulo": "Merge pull request #73 from pcfuenr/T-T6-pausar-equipos",
+      "push": "2026-12-09T03:10:29Z",
+      "inicio": "2026-12-09T03:12:34Z",
+      "fin": "2026-12-09T03:13:13Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "5692ddb",
+      "titulo": "Merge pull request #17 from pcfuenr/esp32",
+      "push": "2026-12-08T21:57:25Z",
+      "inicio": "2026-12-08T21:59:12Z",
+      "fin": "2026-12-08T22:00:11Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "2468fcd",
+      "titulo": "Merge pull request #16 from pcfuenr/botones_solicitudes",
+      "push": "2026-12-04T21:20:01Z",
+      "inicio": "2026-12-04T21:21:47Z",
+      "fin": "2026-12-04T21:23:19Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "27163fd",
+      "titulo": "Fix: Implementar toggle de visualización de datos personales y mostra…",
+      "push": "2026-12-03T23:49:03Z",
+      "inicio": "2026-12-03T23:50:23Z",
+      "fin": "2026-12-03T23:52:19Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "fd719bd",
+      "titulo": "Evita la alerta de excursión con la temperatura en rango y tolerancia 0",
+      "push": "2026-11-17T13:52:54Z",
+      "inicio": "2026-11-17T13:54:13Z",
+      "fin": "2026-11-17T13:54:39Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "582e194",
+      "titulo": "Permite activar WhatsApp y SMS por separado en producción",
+      "push": "2026-11-17T13:03:26Z",
+      "inicio": "2026-11-17T13:04:51Z",
+      "fin": "2026-11-17T13:05:18Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "a58b4d6",
+      "titulo": "Evita la deriva falsa tras una excursión y en el simulador",
+      "push": "2026-11-17T12:23:47Z",
+      "inicio": "2026-11-17T12:25:22Z",
+      "fin": "2026-11-17T12:25:50Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "963c277",
+      "titulo": "Despliega en el VPS desde el CI con cada push a main",
+      "push": "2026-11-16T00:54:00Z",
+      "inicio": "2026-11-16T00:55:21Z",
+      "fin": "2026-11-16T00:55:42Z",
+      "resultado": "success"
+    },
+    {
+      "commit": "9bfb7e2",
+      "titulo": "Despliega en el VPS desde el CI con cada push a main",
+      "push": "2026-11-16T00:34:35Z",
+      "inicio": "2026-11-16T00:45:55Z",
+      "fin": "2026-11-16T00:46:26Z",
+      "resultado": "success"
+    }
+  ]
+}
