@@ -407,6 +407,26 @@ def crear_app(cfg=None, reloj=time.time):
         if regla.limite_c > recomendado and not regla.aceptar_menos_exigente:
             raise HTTPException(422, f"El límite recomendado es {recomendado} °C. Confirme explícitamente un valor menos exigente.")
 
+    @app.post('/api/locales', status_code=201)
+    def crear_local(datos: LocalIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            nombre = datos.nombre.strip()
+            if not nombre:
+                raise HTTPException(422, 'Indique el nombre del local')
+            local = Local(nombre=nombre)
+            db.add(local)
+            db.flush()
+            db.add(Membresia(usuario_id=u.id, local_id=local.id, rol='dueno', activa=True, desde=ahora))
+            sesion = db.get(SesionAcceso, servicio.sha(request.headers.get('x-api-key', '')))
+            if sesion:
+                sesion.local_id = local.id
+            servicio.registrar(db, 'Configuración', 'Local creado', servicio.actor_usuario(u), ahora, local.id)
+            servicio.registrar(db, 'Acceso', f'Acceso otorgado a la persona N.º {u.id} (Dueño)',
+                               servicio.actor_usuario(u), ahora, local.id)
+            return {'id': local.id, 'nombre': local.nombre}
+
     @app.put('/api/local')
     def editar_local(datos: LocalIn, request: Request):
         with escribir() as db:

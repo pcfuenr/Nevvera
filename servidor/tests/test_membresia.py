@@ -23,6 +23,35 @@ def test_el_seed_deja_una_membresia_por_persona(env):
     assert all(v["activa"] for v in m.values())
 
 
+def test_el_dueno_crea_un_local_y_recibe_membresia_de_dueno(env):
+    token = env.c.post("/api/auth/sesion", json={"clave": "dueno-demo"}).json()["token"]
+    headers = {"x-api-key": token}
+
+    r = env.c.post("/api/locales", headers=headers, json={"nombre": "Panadería La Plaza"})
+
+    assert r.status_code == 201
+    assert r.json()["nombre"] == "Panadería La Plaza"
+    local_id = r.json()["id"]
+    yo = env.c.get("/api/yo", headers=headers).json()
+    assert yo["local"] == "Panadería La Plaza" and yo["local_id"] == local_id
+    assert {l["nombre"]: l["rol_texto"] for l in yo["locales"]} == {
+        "Carnicería El Roble, Concepción": "Dueño", "Panadería La Plaza": "Dueño"}
+    bitacora = env.c.get("/api/bitacora", headers=headers).json()
+    assert [evento["texto"] for evento in bitacora[:2]] == [
+        "Acceso otorgado a la persona N.º 1 (Dueño)", "Local creado"]
+    with env.db() as db:
+        membresia = db.scalars(select(Membresia).where(
+            Membresia.usuario_id == 1, Membresia.local_id == local_id)).one()
+        assert membresia.rol == "dueno" and membresia.activa and membresia.turno is None
+
+
+def test_solo_el_dueno_crea_locales_y_el_nombre_no_puede_estar_vacio(env):
+    assert env.c.post("/api/locales", headers=DUENO, json={"nombre": "  "}).status_code == 422
+    for quien in ("encargado1", "lectura"):
+        assert env.c.post("/api/locales", headers=env.usuario(quien),
+                          json={"nombre": "Local ajeno"}).status_code == 403
+
+
 def test_el_dueno_agrega_un_encargado_y_su_clave_funciona_una_vez_entregada(env):
     r = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana Pérez", "rol": "encargado", "turno": 2})
     assert r.status_code == 201
