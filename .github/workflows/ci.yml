@@ -54,10 +54,26 @@ jobs:
       - uses: actions/checkout@v5
       - run: g++ -std=c++17 -Wall -Wextra -I../nevvera_nodo -o test_firmware test_firmware.cpp && ./test_firmware
 
+  panel:                              # el panel en Chromium, de punta a punta (pruebas_panel/README.md)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: pruebas_panel
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pruebas_panel/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m pytest -q
+
   # Solo con push a main y todas las pruebas en verde. Pasos de puesta en marcha en docs/despliegue_vps.md.
   desplegar:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [servidor-sqlite, servidor-postgres, firmware]
+    needs: [servidor-sqlite, servidor-postgres, firmware, panel]
     runs-on: ubuntu-24.04
     concurrency: despliegue-vps
     env:
