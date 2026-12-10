@@ -70,10 +70,41 @@ Dos hallazgos para el informe:
 1. 30 días ocupan 1,29 GB en PostgreSQL, unos 15 GB al año. El E1 estimó 8 a 10 GB al año (60 a 80 B por fila). La diferencia viene del índice `(nodo_id, ts)` y de la clave primaria. Hay que corregir la cifra o reducir el índice.
 2. El respaldo es 20 veces más chico que la base porque `pg_dump` comprime y no copia índices. Guardar 14 respaldos diarios de un año completo pediría unos 11 GB de disco.
 
-## Qué falta (sigue en A3)
+## Copia fuera del servidor
 
-- Copia fuera del servidor. Hoy los respaldos quedan en un volumen del mismo VPS: si se pierde el VPS se pierden también los respaldos. Falta copiarlos a un almacenamiento externo (por ejemplo un bucket S3 compatible). Como ya van cifrados, el proveedor no puede leerlos.
-- Cifrado del disco del VPS (la base en reposo, no solo los respaldos). Depende del proveedor: en DigitalOcean los volúmenes van cifrados por el proveedor, o se monta el directorio de Docker sobre LUKS. Se hace al desplegar en el VPS.
+Con `NEVVERA_BACKUP_SUBIR_URL` en `servidor/.env`, el servicio `respaldo` sube cada respaldo recién creado a un contenedor de Azure Blob Storage. Así, si se pierde el VPS, los respaldos siguen afuera. Van cifrados, así que Azure no puede leerlos, y la clave nunca sale del VPS.
+
+- La URL lleva un token SAS que solo permite **crear y escribir** (`sp=cw`): quien la robe desde el VPS no puede leer, listar ni borrar los respaldos que ya están afuera.
+- Se manda el MD5 de cada archivo y Azure rechaza uno que llegue distinto. Ante un error de red o del servidor se reintenta 3 veces; si igual falla, queda en el log (`respaldo fallido: no se pudo subir ...`) y el respaldo local se conserva. El token nunca aparece en el log.
+
+Puesta en marcha, una sola vez (Azure CLI, con una cuenta de almacenamiento en **otra región** que la del VPS):
+
+```bash
+az storage account create -n CUENTA -g GRUPO -l REGION --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false
+az storage container create --account-name CUENTA -n respaldos --auth-mode login
+az storage container generate-sas --account-name CUENTA -n respaldos --permissions cw --https-only --expiry 2027-12-31 -o tsv
+# En servidor/.env del VPS:
+#   NEVVERA_BACKUP_SUBIR_URL=https://CUENTA.blob.core.windows.net/respaldos?<token de la línea anterior>
+docker compose -f docker-compose.yml -f docker-compose.produccion.yml --profile respaldo up -d respaldo
+```
+
+En la cuenta de almacenamiento, agregar una regla de *Lifecycle management* que borre los blobs de más de 30 días. El token vence en la fecha de `--expiry`: antes de esa fecha hay que generar otro y cambiarlo en `.env`.
+
+Para subir a mano un respaldo que ya existe: `python -m nevvera.respaldo subir --archivo respaldos/nevvera-....enc --destino "$NEVVERA_BACKUP_SUBIR_URL"`. Para recuperar uno, se descarga desde el portal de Azure (o con `az storage blob download`) con una cuenta que sí pueda leer, y se restaura como cualquier otro.
+
+## Cifrado del disco del VPS
+
+Los discos administrados de Azure van cifrados en reposo con AES-256 por defecto (cifrado del lado del servidor con claves de la plataforma), así que la base queda cifrada sin configurar nada. Se comprueba con:
+
+```bash
+az disk list -g GRUPO --query "[].{disco:name, cifrado:encryption.type}" -o table
+# Debe decir EncryptionAtRestWithPlatformKey (o EncryptionAtRestWithCustomerKey) en el disco del sistema operativo y en los de datos.
+```
+
+Ese cifrado protege los discos fuera de la VM (copias, robo físico), no a alguien que entre a la VM con sesión.
+
+## Qué falta
+
 - Aviso si un respaldo falla. Hoy solo queda en el log del contenedor.
 
 ## Verificado en Docker (15/11/2026)

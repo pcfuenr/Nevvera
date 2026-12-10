@@ -189,10 +189,10 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     for u in destinatarios:
         if "correo" in canales and u.correo:
             envios.append((u.id, "correo", u.correo))
-        if u.consent_wa and u.telefono:
-            if "whatsapp" in canales:
+        if u.telefono:
+            if u.consent_wa and "whatsapp" in canales:
                 envios.append((u.id, "whatsapp", u.telefono))
-            if "sms" in canales:
+            if u.consent_sms and "sms" in canales:
                 envios.append((u.id, "sms", u.telefono))
 
     def enviar(e):
@@ -676,9 +676,13 @@ TIPOS_DERECHO = ["acceso", "rectificacion", "supresion", "oposicion"]
 
 def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
     """Cambia el consentimiento y deja el cambio en el historial y en la bitácora."""
-    usuario.consent_wa = otorgado
+    campos = {"whatsapp": ("consent_wa", "WhatsApp"), "sms": ("consent_sms", "SMS")}
+    if canal not in campos:
+        raise ValueError("Canal de consentimiento no válido")
+    atributo, nombre = campos[canal]
+    setattr(usuario, atributo, otorgado)
     db.add(Consentimiento(usuario_id=usuario.id, canal=canal, otorgado=otorgado, ts=ahora))
-    registrar(db, "Consentimiento", "Consentimiento de WhatsApp " + ("otorgado" if otorgado else "retirado"),
+    registrar(db, "Consentimiento", f"Consentimiento de {nombre} " + ("otorgado" if otorgado else "retirado"),
               actor_usuario(usuario), ahora, usuario.local_id)
 
 
@@ -731,7 +735,7 @@ def seudonimizar(db, cfg, usuario, local_id, ahora):
     porque demuestra cuándo se otorgó y retiró (E1 §5.3)."""
     usuario.nombre = f"Persona retirada N.º {usuario.id}"
     usuario.correo = usuario.telefono = None
-    usuario.consent_wa = False
+    usuario.consent_wa = usuario.consent_sms = False
     usuario.key_hash = sha(secrets.token_urlsafe(32))         # nadie conoce esta clave: la cuenta queda inutilizable
     usuario.totp_secret = usuario.totp_pending = usuario.totp_pending_ts = usuario.totp_ultimo = None
     usuario.seudonimizado_ts = ahora

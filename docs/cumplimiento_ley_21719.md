@@ -13,7 +13,7 @@ Solo se tratan datos de las personas que operan el sistema. No hay datos de clie
 | Nombre | `usuario.nombre` | Atribuir acciones y avisar | Contrato (dueño) o interés legítimo (personal) | Hasta 30 días después de perder el acceso a todos sus locales, luego se reemplaza por "Persona retirada N.º X" |
 | Correo | `usuario.correo` | Canal de aviso | Igual que el nombre | Igual que el nombre, luego se borra |
 | Teléfono personal | `usuario.telefono` | Canal WhatsApp | Consentimiento expreso (Art. 12) | Igual que el nombre, luego se borra. Sin consentimiento no se usa |
-| Consentimiento de WhatsApp | `usuario.consent_wa` y tabla `consentimiento` | Demostrar cuándo se otorgó y retiró | Obligación de demostrar el consentimiento | El historial no se borra (el E1 dice vigencia + 12 meses, ver brecha B6) |
+| Consentimiento de WhatsApp y de SMS (uno por canal) | `usuario.consent_wa`, `usuario.consent_sms` y tabla `consentimiento` | Demostrar cuándo se otorgó y retiró | Obligación de demostrar el consentimiento | El historial no se borra (el E1 dice vigencia + 12 meses, ver brecha B6) |
 | Rol, local y turno | `membresia` | Control de acceso y a quién avisar | Contrato o interés legítimo | Se conserva marcada inactiva al revocar el acceso, para que la bitácora siga atribuyendo las acciones |
 | Credenciales | `usuario.key_hash`, `usuario.totp_*`, `sesion_acceso` | Autenticar | Seguridad (Art. 14 quinquies) | La clave solo como hash. El secreto TOTP cifrado con una clave guardada fuera de la base. Las sesiones vencidas se borran a diario |
 | Intentos fallidos y bloqueo | `usuario.auth_fallos`, `usuario.auth_bloqueo` | Frenar adivinación de códigos | Seguridad | Se reinician al entrar bien |
@@ -96,7 +96,7 @@ Quien sigue con acceso en otro local no se seudonimiza.
 |---|---|---|---|
 | B1 | Solicitudes antiguas sin local asociado no se pueden asignar automáticamente si la persona tenía más de una membresía | El dueño gestiona las solicitudes vinculadas al local; la bandeja muestra aviso desde el día 20 y el plazo de 30 días | M |
 | B2 | Faltan portabilidad y bloqueo, que el E1 lista | Portabilidad: exportar en JSON lo mismo que el acceso. Bloqueo: suspender la membresía sin borrar | S |
-| B3 | Aviso de privacidad al primer inicio de sesión (Art. 14 ter), comprometido en el E1 | Texto breve, versión aceptada guardada con fecha | S |
+| B3 | Aviso de privacidad al primer inicio de sesión (Art. 14 ter) | Resuelto: antes de usar las funciones del sistema, la aplicación muestra el aviso versión 1.0 y el servidor exige su aceptación. Guarda fecha y versión, solicita aceptación nuevamente si cambia la versión, e indica responsable, derechos y posibles transferencias internacionales a Meta, Vonage y Google | S |
 | B4 | Procedimiento ante una vulneración (aviso al dueño en 24h o menos, Art. 14 sexies) | Procedimiento escrito en el plan de continuidad. No necesita código | S |
 | B5 | Alertas, notificaciones y bitácora no se borran a los 12 meses, como dice el E1. La bitácora encadenada no se puede recortar sin romper la verificación | Decidir: o se cambia el texto del E1 (se conserva mientras dure el servicio, sin nombres), o se cierran tramos anuales con un hash de cierre firmado | Decisión del equipo |
 | B6 | El historial de consentimientos no se borra a los 12 meses del fin de la cuenta | Agregarlo a la retención | S |

@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Literal
 from contextlib import asynccontextmanager, contextmanager
+import re
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse, JSONResponse
@@ -86,6 +87,7 @@ class MiembroIn(BaseModel):
     rol: Literal['encargado', 'lectura']           # un dueño nuevo se agrega con python -m nevvera.seed, no desde el panel
     turno: Literal[1, 2] | None = None
     correo: str | None = Field(None, max_length=120)
+    telefono: str | None = Field(None, max_length=32)
 
 
 class CodigoIn(BaseModel):
@@ -93,7 +95,8 @@ class CodigoIn(BaseModel):
 
 
 class ConsentimientoIn(BaseModel):
-    whatsapp: bool
+    whatsapp: bool | None = None
+    sms: bool | None = None
 
 
 class DerechoIn(BaseModel):
@@ -103,6 +106,7 @@ class DerechoIn(BaseModel):
 class ResolverDerechoIn(BaseModel):
     nombre: str | None = Field(None, max_length=60)
     correo: str | None = Field(None, max_length=120)
+    telefono: str | None = Field(None, max_length=32)
 
 
 class RechazarDerechoIn(BaseModel):
@@ -115,6 +119,17 @@ class TextoIn(BaseModel):
 
 class TickIn(BaseModel):
     ahora: int | None = None
+
+
+PRIVACIDAD_VERSION = "1.0"           # única fuente: el panel la lee de /api/yo
+
+
+class PrivacidadIn(BaseModel):
+    version: str = Field(max_length=20)
+
+
+class TelefonoIn(BaseModel):
+    telefono: str | None = Field(None, max_length=32)
 
 
 def crear_app(cfg=None, reloj=time.time):
@@ -199,8 +214,13 @@ def crear_app(cfg=None, reloj=time.time):
         if not m:                                   # acceso revocado en este local, aunque la sesión siga vigente
             raise HTTPException(401, "Su acceso a este local fue revocado")
         u = servicio.Acceso(u, m)
+        privacidad_pendiente = u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None
+        if not cfg.dev and privacidad_pendiente and request.url.path not in (
+                '/api/yo', '/api/privacidad/aceptar', '/api/auth/local', '/api/auth/totp/preparar',
+                '/api/auth/totp/activar', '/api/auth/salir'):
+            raise HTTPException(403, 'Acepte el aviso de privacidad antes de continuar')
         if u.rol == 'dueno' and not cfg.dev and not u.totp_secret and request.url.path not in (
-                '/api/yo', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
+                '/api/yo', '/api/privacidad/aceptar', '/api/auth/totp/preparar', '/api/auth/totp/activar', '/api/auth/salir'):
             raise HTTPException(403, 'Active la verificación en dos pasos desde Mi local')
         if roles and u.rol not in roles:
             denegado(u, request)
@@ -359,7 +379,12 @@ def crear_app(cfg=None, reloj=time.time):
             u = usuario_de(db, request)
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
-                    "whatsapp": u.consent_wa, "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
+                    "whatsapp": u.consent_wa, "sms": u.consent_sms, "telefono": u.telefono,
+                    "privacidad_requerida": u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None,
+                    "privacidad_aceptada_ts": u.privacidad_aceptada_ts,
+                    "privacidad_version": u.privacidad_version,
+                    "privacidad_vigente": PRIVACIDAD_VERSION,
+                    "local": db.get(Local, u.local_id).nombre, "local_id": u.local_id,
                     "locales": [{"id": m.local_id, "nombre": db.get(Local, m.local_id).nombre,
                                  "rol_texto": servicio.ROLES_TXT[m.rol]} for m in servicio.membresias_activas(db, u.id)]}
 
@@ -407,6 +432,26 @@ def crear_app(cfg=None, reloj=time.time):
         recomendado = -18 if tipo == 'congelador' else 5
         if regla.limite_c > recomendado and not regla.aceptar_menos_exigente:
             raise HTTPException(422, f"El límite recomendado es {recomendado} °C. Confirme explícitamente un valor menos exigente.")
+
+    @app.post('/api/locales', status_code=201)
+    def crear_local(datos: LocalIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ['dueno'])
+            nombre = datos.nombre.strip()
+            if not nombre:
+                raise HTTPException(422, 'Indique el nombre del local')
+            local = Local(nombre=nombre)
+            db.add(local)
+            db.flush()
+            db.add(Membresia(usuario_id=u.id, local_id=local.id, rol='dueno', activa=True, desde=ahora))
+            sesion = db.get(SesionAcceso, servicio.sha(request.headers.get('x-api-key', '')))
+            if sesion:
+                sesion.local_id = local.id
+            servicio.registrar(db, 'Configuración', 'Local creado', servicio.actor_usuario(u), ahora, local.id)
+            servicio.registrar(db, 'Acceso', f'Acceso otorgado a la persona N.º {u.id} (Dueño)',
+                               servicio.actor_usuario(u), ahora, local.id)
+            return {'id': local.id, 'nombre': local.nombre}
 
     @app.put('/api/local')
     def editar_local(datos: LocalIn, request: Request):
@@ -559,10 +604,16 @@ def crear_app(cfg=None, reloj=time.time):
 
     @app.post("/api/consentimiento")
     def consentimiento(datos: ConsentimientoIn, request: Request):
+        if datos.whatsapp is None and datos.sms is None:
+            raise HTTPException(422, "Indique al menos un canal de consentimiento")
         with escribir() as db:
             u = usuario_de(db, request)
-            servicio.cambiar_consentimiento(db, u, datos.whatsapp, int(app.state.reloj()))
-        return {"whatsapp": datos.whatsapp}
+            ahora = int(app.state.reloj())
+            if datos.whatsapp is not None:
+                servicio.cambiar_consentimiento(db, u, datos.whatsapp, ahora)
+            if datos.sms is not None:
+                servicio.cambiar_consentimiento(db, u, datos.sms, ahora, canal="sms")
+            return {"whatsapp": u.consent_wa, "sms": u.consent_sms}
 
     @app.post("/api/derechos")
     def pedir_derecho(datos: DerechoIn, request: Request):
@@ -605,6 +656,7 @@ def crear_app(cfg=None, reloj=time.time):
                 salida.append({
                     "id": q.id, "tipo": q.tipo, "ts": q.ts, "estado": q.estado,
                     "usuario_id": persona.id, "nombre": persona.nombre, "correo": persona.correo,
+                    "telefono": persona.telefono,
                     "membresia_id": membresia.id if membresia else None,
                     "activa": membresia.activa if membresia else False,
                     "seudonimizada": persona.seudonimizado_ts is not None,
@@ -650,6 +702,8 @@ def crear_app(cfg=None, reloj=time.time):
                     raise HTTPException(422, "Indique el nombre corregido")
                 persona.nombre = nombre
                 persona.correo = (datos.correo or "").strip() or None
+                if datos.telefono is not None:
+                    persona.telefono = normalizar_telefono(datos.telefono)
                 texto = f"Rectificación aplicada en la solicitud {solicitud.id} para la persona N.º {persona.id}"
             elif solicitud.tipo == "supresion":
                 if not membresia:
@@ -660,10 +714,12 @@ def crear_app(cfg=None, reloj=time.time):
             elif solicitud.tipo == "oposicion":
                 if not membresia:
                     raise HTTPException(409, "La persona no tiene una membresía en este local")
-                persona.consent_wa = False
-                db.add(Consentimiento(usuario_id=persona.id, canal="whatsapp", otorgado=False, ts=ahora))
-                servicio.registrar(db, "Consentimiento", "Consentimiento de WhatsApp retirado por solicitud de oposición",
-                                   servicio.actor_usuario(u), ahora, u.local_id)
+                for canal, atributo, nombre in (("whatsapp", "consent_wa", "WhatsApp"),
+                                                ("sms", "consent_sms", "SMS")):
+                    setattr(persona, atributo, False)
+                    db.add(Consentimiento(usuario_id=persona.id, canal=canal, otorgado=False, ts=ahora))
+                    servicio.registrar(db, "Consentimiento", f"Consentimiento de {nombre} retirado por solicitud de oposición",
+                                       servicio.actor_usuario(u), ahora, u.local_id)
                 texto = f"Oposición atendida en la solicitud {solicitud.id} para la persona N.º {persona.id}"
             else:
                 raise HTTPException(409, "Este tipo de solicitud no admite resolución desde el local")
@@ -705,7 +761,8 @@ def crear_app(cfg=None, reloj=time.time):
 
     def miembro_dict(m, persona):
         return {"id": m.id, "nombre": persona.nombre, "rol": m.rol, "rol_texto": servicio.ROLES_TXT[m.rol],
-                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta}
+                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta,
+                "telefono": persona.telefono}
 
     @app.get("/api/miembros")
     def miembros(request: Request):
@@ -728,7 +785,9 @@ def crear_app(cfg=None, reloj=time.time):
             if datos.rol == "encargado" and datos.turno is None:
                 raise HTTPException(422, "Indique el turno del encargado")
             clave = secrets.token_urlsafe(24)
-            persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None, consent_wa=False,
+            telefono = normalizar_telefono(datos.telefono)
+            persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None,
+                              telefono=telefono, consent_wa=False,
                               key_hash=servicio.sha(clave))
             db.add(persona)
             db.flush()
@@ -759,6 +818,69 @@ def crear_app(cfg=None, reloj=time.time):
         No entrega datos del reporte ni guarda nada."""
         with Session(engine) as db:
             return servicio.verificar_reporte(db, datos.texto)
+
+    @app.post("/api/privacidad/aceptar")
+    def aceptar_privacidad(datos: PrivacidadIn, request: Request):
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request)
+            if datos.version != PRIVACIDAD_VERSION:
+                raise HTTPException(422, "Esa no es la versión vigente del aviso de privacidad")
+            u.privacidad_aceptada_ts = ahora
+            u.privacidad_version = datos.version
+            servicio.registrar(db, "Consentimiento",
+                               f"Aviso de privacidad versión {datos.version} aceptado",
+                               servicio.actor_usuario(u), ahora, u.local_id)
+        return {"aceptada": True, "version": datos.version, "ts": ahora}
+
+    @app.post("/api/miembros/{membresia_id}/telefono")
+    def actualizar_telefono_miembro(membresia_id: int, datos: TelefonoIn, request: Request):
+        telefono = normalizar_telefono(datos.telefono)
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            dueno = usuario_de(db, request, ["dueno"])
+            membresia = db.get(Membresia, membresia_id)
+            if not membresia or membresia.local_id != dueno.local_id:
+                raise HTTPException(404, "Persona no encontrada")
+            if not membresia.activa:                # revocada o seudonimizada: no se le vuelven a cargar datos
+                raise HTTPException(409, "La persona ya no tiene acceso a este local")
+            persona = db.get(Usuario, membresia.usuario_id)
+            persona.telefono = telefono
+            accion = "actualizado" if telefono else "retirado"
+            servicio.registrar(db, "Datos personales",
+                               f"Teléfono {accion} para la persona N.º {persona.id} por el dueño",
+                               servicio.actor_usuario(dueno), ahora, dueno.local_id)
+            return miembro_dict(membresia, persona)
+
+    @app.post("/api/perfil/telefono")
+    def actualizar_mi_telefono(datos: TelefonoIn, request: Request):
+        telefono = normalizar_telefono(datos.telefono)
+        with escribir() as db:
+            u = usuario_de(db, request)
+            u.telefono = telefono
+            accion = "actualizado" if telefono else "retirado"
+            servicio.registrar(db, "Datos personales",
+                               f"Teléfono personal {accion} para la persona N.º {u.id}",
+                               servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+        return {"telefono": telefono}
+
+    def normalizar_telefono(valor):
+        """Normaliza teléfonos móviles chilenos a formato E.164 (+569XXXXXXXX)."""
+        texto = (valor or '').strip()
+        if not texto:
+            return None
+        limpio = ''.join(c for c in texto if c.isdigit())
+        if texto.startswith('+'):
+            limpio = '+' + limpio
+        elif texto.startswith('56'):
+            limpio = '+' + limpio
+        elif limpio.startswith('9'):
+            limpio = '+56' + limpio
+        else:
+            limpio = '+' + limpio
+        if not re.fullmatch(r'\+569\d{8}', limpio):
+            raise HTTPException(422, 'Formato de teléfono no válido. Use +56912345678')
+        return limpio
 
     if cfg.dev:
         @app.post("/api/dev/tick")

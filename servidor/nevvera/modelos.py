@@ -73,6 +73,7 @@ class Usuario(Base):
     correo: Mapped[str] = mapped_column(String(120), nullable=True)
     telefono: Mapped[str] = mapped_column(String(20), nullable=True)
     consent_wa: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_sms: Mapped[bool] = mapped_column(Boolean, default=False)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     totp_secret: Mapped[str] = mapped_column(Text, nullable=True)
     totp_pending: Mapped[str] = mapped_column(Text, nullable=True)
@@ -80,6 +81,8 @@ class Usuario(Base):
     totp_ultimo: Mapped[int] = mapped_column(BigInteger, nullable=True)
     auth_fallos: Mapped[int] = mapped_column(Integer, nullable=True)
     auth_bloqueo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_aceptada_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_version: Mapped[str] = mapped_column(String(20), nullable=True)
     seudonimizado_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)   # baja cumplida: ya no identifica a nadie
 
 

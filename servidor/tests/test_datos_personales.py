@@ -112,6 +112,7 @@ def test_supresion_revoca_solo_la_membresia_del_local_y_cierra_solicitud(env):
 
 
 def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
+    env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario())
     solicitud = env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario()).json()
     env.t += 20 * 86400
     dueno = env.usuario("dueno")
@@ -125,10 +126,10 @@ def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
     r = env.c.post(f"/api/derechos/{solicitud['solicitud']}/resolver", headers=dueno, json={})
     assert r.status_code == 200
     with env.db() as db:
-        assert db.get(Usuario, 2).consent_wa is False
+        assert db.get(Usuario, 2).consent_wa is False and db.get(Usuario, 2).consent_sms is False
         historial = db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2)
                                .order_by(Consentimiento.id)).all()
-        assert historial[-1].canal == "whatsapp" and historial[-1].otorgado is False
+        assert [(c.canal, c.otorgado) for c in historial[-2:]] == [("whatsapp", False), ("sms", False)]
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
@@ -186,6 +187,25 @@ def test_cada_cambio_de_consentimiento_queda_en_el_historial(env):
     with env.db() as db:
         filas = db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2).order_by(Consentimiento.id)).all()
     assert [f.otorgado for f in filas] == [True, False, True] and filas[2].ts - filas[1].ts == 60
+
+
+def test_consentimiento_sms_es_independiente_y_deja_historial_por_canal(env):
+    h = env.usuario()
+    assert env.c.get("/api/yo", headers=h).json()["sms"] is False
+    assert env.c.post("/api/consentimiento", json={}, headers=h).status_code == 422
+    activado = env.c.post("/api/consentimiento", json={"sms": True}, headers=h)
+    assert activado.status_code == 200 and activado.json() == {"whatsapp": True, "sms": True}
+    assert env.c.get("/api/yo", headers=h).json()["whatsapp"] is True
+    env.t += 60
+    retirado = env.c.post("/api/consentimiento", json={"sms": False}, headers=h)
+    assert retirado.status_code == 200 and retirado.json()["sms"] is False
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        historial = db.scalars(select(Consentimiento).where(
+            Consentimiento.usuario_id == 2, Consentimiento.canal == "sms"
+        ).order_by(Consentimiento.id)).all()
+        assert persona.consent_wa is True and persona.consent_sms is False
+        assert [(c.otorgado, c.ts) for c in historial] == [(True, env.t - 60), (False, env.t)]
 
 
 # Verificador de reportes
@@ -285,3 +305,52 @@ def test_la_retencion_borra_lecturas_de_mas_de_12_meses_y_deja_la_media_horaria(
         assert db.get(SesionAcceso, "x" * 64) is None
         assert any("Retención" in e.texto for e in db.scalars(select(Evento)))
     assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"]
+
+
+def test_el_aviso_de_privacidad_se_pide_una_vez_y_se_guarda(env):
+    h = env.usuario()
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is True and yo["privacidad_vigente"] == "1.0"
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert r.json()["aceptada"] is True
+
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is False
+    assert yo["privacidad_version"] == "1.0"
+
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert persona.privacidad_aceptada_ts == env.t
+        assert persona.privacidad_version == "1.0"
+    bit = env.c.get("/api/bitacora", headers=h).json()
+    assert bit[0]["texto"] == "Aviso de privacidad versión 1.0 aceptado"
+
+
+def test_el_aviso_de_privacidad_requiere_version_actual(env):
+    env.cfg.dev = False
+    h = env.usuario()
+    assert env.c.post("/api/privacidad/aceptar", headers=h,
+                      json={"version": "2.0"}).status_code == 422
+
+    env.c.post("/api/privacidad/aceptar", headers=h,
+               json={"version": "1.0"})
+    with env.db() as db:
+        db.get(Usuario, 2).privacidad_version = "0.9"
+        db.commit()
+    assert env.c.get("/api/yo", headers=h).json()["privacidad_requerida"] is True
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+
+
+def test_sin_aceptar_privacidad_no_se_pueden_usar_apis(env):
+    env.cfg.dev = False
+    h = env.usuario()
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+    assert env.c.get("/api/miembros", headers=h).status_code == 403
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert env.c.get("/api/estado", headers=h).status_code == 200
