@@ -1,0 +1,242 @@
+{
+  "resumen": {
+    "canal": "whatsapp",
+    "modo": "cronometro",
+    "muestras": 20,
+    "entregadas": 20,
+    "fallidas": 0,
+    "api_p50_s": 0.0245,
+    "api_p95_s": 0.0374,
+    "servidor_p50_s": 1.116,
+    "servidor_p95_s": 1.47,
+    "telefono_p50_s": 2.488,
+    "telefono_p95_s": 5.015,
+    "telefono_max_s": 13.197,
+    "referencia_servidor_p95_s": 0.161,
+    "meta_s": 60.0,
+    "cumple": true,
+    "fecha": "2026-12-10 23:17"
+  },
+  "muestras": [
+    {
+      "n": 1,
+      "alerta_id": 1,
+      "hora_envio": "23:15:27.002",
+      "latencia_api_s": 0.0374,
+      "latencia_servidor_s": 1.353,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 13.197,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 2,
+      "alerta_id": 2,
+      "hora_envio": "23:15:42.208",
+      "latencia_api_s": 0.0234,
+      "latencia_servidor_s": 0.791,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.033,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 3,
+      "alerta_id": 3,
+      "hora_envio": "23:15:46.275",
+      "latencia_api_s": 0.0336,
+      "latencia_servidor_s": 1.105,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.017,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 4,
+      "alerta_id": 4,
+      "hora_envio": "23:15:50.320",
+      "latencia_api_s": 0.0175,
+      "latencia_servidor_s": 0.976,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 1.983,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 5,
+      "alerta_id": 5,
+      "hora_envio": "23:15:54.325",
+      "latencia_api_s": 0.0359,
+      "latencia_servidor_s": 1.205,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.05,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 6,
+      "alerta_id": 6,
+      "hora_envio": "23:15:58.393",
+      "latencia_api_s": 0.0251,
+      "latencia_servidor_s": 1.269,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 1.703,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 7,
+      "alerta_id": 7,
+      "hora_envio": "23:16:02.106",
+      "latencia_api_s": 0.0197,
+      "latencia_servidor_s": 1.185,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 5.015,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 8,
+      "alerta_id": 8,
+      "hora_envio": "23:16:09.129",
+      "latencia_api_s": 0.0212,
+      "latencia_servidor_s": 1.117,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.488,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 9,
+      "alerta_id": 9,
+      "hora_envio": "23:16:13.639",
+      "latencia_api_s": 0.0388,
+      "latencia_servidor_s": 1.47,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.379,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 10,
+      "alerta_id": 10,
+      "hora_envio": "23:16:18.057",
+      "latencia_api_s": 0.0137,
+      "latencia_servidor_s": 1.435,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.401,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 11,
+      "alerta_id": 11,
+      "hora_envio": "23:16:22.465",
+      "latencia_api_s": 0.0157,
+      "latencia_servidor_s": 1.072,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.133,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 12,
+      "alerta_id": 12,
+      "hora_envio": "23:16:27.643",
+      "latencia_api_s": 0.0329,
+      "latencia_servidor_s": 1.471,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.904,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 13,
+      "alerta_id": 13,
+      "hora_envio": "23:16:33.585",
+      "latencia_api_s": 0.0349,
+      "latencia_servidor_s": 1.122,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.143,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 14,
+      "alerta_id": 14,
+      "hora_envio": "23:16:37.746",
+      "latencia_api_s": 0.0129,
+      "latencia_servidor_s": 1.072,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.071,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 15,
+      "alerta_id": 15,
+      "hora_envio": "23:16:41.837",
+      "latencia_api_s": 0.0321,
+      "latencia_servidor_s": 1.068,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.88,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 16,
+      "alerta_id": 16,
+      "hora_envio": "23:16:46.725",
+      "latencia_api_s": 0.0136,
+      "latencia_servidor_s": 1.052,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.035,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 17,
+      "alerta_id": 17,
+      "hora_envio": "23:16:51.772",
+      "latencia_api_s": 0.0144,
+      "latencia_servidor_s": 0.895,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 2.222,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 18,
+      "alerta_id": 18,
+      "hora_envio": "23:16:56.036",
+      "latencia_api_s": 0.0339,
+      "latencia_servidor_s": 1.116,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.064,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 19,
+      "alerta_id": 19,
+      "hora_envio": "23:17:01.113",
+      "latencia_api_s": 0.0245,
+      "latencia_servidor_s": 1.084,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.587,
+      "entregada": true,
+      "fuente": "cronometro"
+    },
+    {
+      "n": 20,
+      "alerta_id": 20,
+      "hora_envio": "23:17:06.728",
+      "latencia_api_s": 0.021,
+      "latencia_servidor_s": 1.014,
+      "estado_servidor": "ok",
+      "latencia_telefono_s": 3.044,
+      "entregada": true,
+      "fuente": "cronometro"
+    }
+  ]
+}
