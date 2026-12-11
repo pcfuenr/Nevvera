@@ -76,6 +76,18 @@ def test_sin_clave_se_rechaza_todo(env):
         assert env.c.get(ruta, headers={"x-api-key": "mala"}).status_code == 401
 
 
+def test_el_dueno_renombra_un_equipo_y_queda_en_la_bitacora(env):
+    dueno = env.usuario("dueno")
+    assert env.c.put("/api/equipos/3/nombre", json={"nombre": "Vitrina demo"}, headers=env.usuario("encargado1")).status_code == 403
+    assert env.c.put("/api/equipos/3/nombre", json={"nombre": "   "}, headers=dueno).status_code == 422
+    r = env.c.put("/api/equipos/3/nombre", json={"nombre": "  Vitrina demo "}, headers=dueno)
+    assert r.status_code == 200 and r.json() == {"id": 3, "nombre": "Vitrina demo"}
+    assert any(q["nombre"] == "Vitrina demo" for q in env.c.get("/api/estado", headers=dueno).json()["equipos"])
+    assert env.c.put("/api/equipos/999/nombre", json={"nombre": "X"}, headers=dueno).status_code == 404
+    with env.db() as db:
+        assert db.scalars(select(Evento).where(Evento.texto.like("Equipo 3 renombrado:%"))).first() is not None
+
+
 def test_solo_el_dueno_cambia_las_reglas_y_queda_registrado(env):
     cuerpo = {"tolerancia_min": 20, "limite_c": 6, "aceptar_menos_exigente": True}
     assert env.c.put("/api/equipos/3/regla", json=cuerpo, headers=env.usuario("encargado1")).status_code == 403
