@@ -1,16 +1,56 @@
 PoC-1 con el motor del MVP. 400 semillas, refrigerador simulado. Datos simulados.
-Parámetros: medias horarias, k 0,5, h 4,77, línea base de 72h, reinicio de la suma tras cada alarma.
-Falsas alarmas por semana en un equipo sin falla: media 0.003. Semillas sin ninguna falsa alarma: 99.5%.
-Degradación del compresor: recall 100.0%. Alarma mediana a los 4.62 días de iniciada la falla.
-Anticipación respecto del cruce de 5°C: mediana 28.8h. Con 24h o más de anticipación: 63.4% de los casos con alarma.
+Parámetros de producción: medias horarias, k 0.5, h 2.5, pendiente de 0.01 °C/h en 24h, línea base de 72h, reinicio de la suma tras cada alarma.
+Falsas alarmas por semana en un equipo sin falla: media 0.150 (0.60 por local de 4 equipos). Semillas sin ninguna falsa alarma: 79.2%.
+Degradación del compresor: recall 100.0%. Alarma mediana a los 3.79 días de iniciada la falla.
+Anticipación respecto del cruce de 5°C: mediana 46.8h. Con 24h o más de anticipación: 76.5% de las derivas.
 Corte de energía: alerta de excursión con retraso mediano de 77min desde el inicio del corte.
 Puerta abierta de más de 16min: alerta con retraso mediano de 19min desde que se abre.
 
-Sensibilidad a k y h (mismos datos). Meta del requisito 3: 24h o más de anticipación en 95% de las derivas, 1 falsa alarma por semana o menos.
-k, h: falsas alarmas por semana, derivas con 24h o más de anticipación
-  k 0.5, h 4.77: 0.003 por semana, 62.7%  (valores del MVP)
-  k 0.5, h 4.0: 0.008 por semana, 71.8%
-  k 0.5, h 3.0: 0.137 por semana, 85.2%
-  k 0.25, h 4.0: 0.185 por semana, 83.5%
-  k 0.25, h 3.0: 0.718 por semana, 93.5%
-  k 0.5, h 2.0: 1.023 por semana, 97.2%
+Sensibilidad a k y h sin filtro de pendiente (mismos datos). Meta: 24h o más de anticipación en 95% de las derivas
+y 1 falsa alarma por semana y local o menos.
+k, h: falsas alarmas por semana por equipo y por local, derivas con 24h o más de anticipación
+  k 0.5, h 4.77: 0.003 por equipo, 0.01 por local, 62.7%  (valor original)
+  k 0.5, h 4.0: 0.008 por equipo, 0.03 por local, 71.8%
+  k 0.5, h 3.5: 0.035 por equipo, 0.14 por local, 78.0%
+  k 0.5, h 3.0: 0.137 por equipo, 0.55 por local, 85.2%
+  k 0.5, h 2.8: 0.210 por equipo, 0.84 por local, 87.5%
+  k 0.5, h 2.5: 0.391 por equipo, 1.57 por local, 92.5%  supera 1 por local
+  k 0.5, h 2.0: 1.023 por equipo, 4.09 por local, 97.2%  supera 1 por local
+  k 0.6, h 3.0: 0.046 por equipo, 0.18 por local, 81.5%
+  k 0.6, h 2.5: 0.224 por equipo, 0.90 por local, 88.8%
+  k 0.75, h 2.5: 0.070 por equipo, 0.28 por local, 85.0%
+  k 0.25, h 4.0: 0.185 por equipo, 0.74 por local, 83.5%
+  k 0.25, h 3.0: 0.718 por equipo, 2.87 por local, 93.5%  supera 1 por local
+
+Con filtro de pendiente en 24h (k, h, pendiente en °C/h):
+  k 0.5, h 3.0, pendiente 0.01: 0.25 por local, 73.8%
+  k 0.5, h 2.5, pendiente 0.01: 0.60 por local, 76.5%  (producción)
+  k 0.4, h 3.0, pendiente 0.008: 0.80 por local, 81.5%
+  k 0.4, h 2.5, pendiente 0.01: 0.94 por local, 78.8%
+  k 0.5, h 2.5, pendiente 0.012: 0.30 por local, 67.8%
+
+Línea base estimada de otra forma (mismos datos). Achicar sigma sube por igual la sensibilidad a la deriva y
+las falsas alarmas: ningún estimador mejora a la media y desviación con el mismo número de falsas alarmas.
+  media y desviación, k 0.5, h 3.0: 0.55 por local, 85.2%
+  media y desviación, k 0.5, h 2.5: 1.57 por local, 92.5%
+  media y desviación, k 0.5, h 2.0: 4.09 por local, 97.2%
+  media y desviación, k 0.25, h 3.0: 2.87 por local, 93.5%
+  mediana y 1,4826 x MAD, k 0.5, h 3.0: 0.35 por local, 76.2%
+  mediana y 1,4826 x MAD, k 0.5, h 2.5: 0.89 por local, 84.8%
+  mediana y 1,4826 x MAD, k 0.5, h 2.0: 2.71 por local, 93.8%
+  mediana y 1,4826 x MAD, k 0.25, h 3.0: 2.74 por local, 89.0%
+  recorte del 10 % superior, k 0.5, h 3.0: 5.47 por local, 96.8%
+  recorte del 10 % superior, k 0.5, h 2.5: 10.33 por local, 98.5%
+  recorte del 10 % superior, k 0.5, h 2.0: 25.72 por local, 99.0%
+  recorte del 10 % superior, k 0.25, h 3.0: 21.85 por local, 98.8%
+
+Simulador de la demo, escenario normal: falsas alarmas por semana y local (2 x 60 días, 4 equipos).
+  k 0,5, h 4,77, sin filtro (valor original): 2.33
+  k 0,5, h 3,0, sin filtro: 9.95
+  k 0,5, h 2,5, sin filtro: 15.41
+  k 0.5, h 2.5, pendiente 0.01 °C/h en 24 h (producción): 0.25
+
+Conclusión: bajar h sin filtro sube la anticipación en este generador, pero en el simulador de la demo da
+derivas falsas casi a diario. El filtro de pendiente mantiene las falsas alarmas bajo 1 por local en los dos
+y sube la anticipación respecto de h 4,77. El 95% no se alcanza solo calibrando este método; los datos son
+simulados y la calibración hay que confirmarla con equipos reales.

@@ -4,16 +4,19 @@ CUSUM sobre medias horarias, como en la lámina 7 de E2:
     z(t) = (media(t) - mu0) / sigma0
     S(t) = max(0, S(t-1) + z(t) - k)      alerta si S(t) > h
 mu0 y sigma0 salen de las primeras horas de cada equipo (línea base de 3 días).
+Con pendiente_min, la alarma exige además que las medias de las últimas horas suban al menos ese ritmo:
+una deriva real sube de forma sostenida y el ruido no (ver mediciones/poc1_deteccion).
 """
 import math
 
 
-def cusum_serie(medias, base_n, k=0.5, h=4.77, desde=0):
+def cusum_serie(medias, base_n, k=0.5, h=4.77, desde=0, pendiente_min=None, ventana_pendiente=24):
     """medias: lista de medias horarias en orden cronológico.
 
     Devuelve None si aún no hay línea base completa. Si no, un dict con mu, sd, la lista S alineada
     con medias (0 en la línea base y antes de `desde`), alarma (S final sobre h) y primera (índice
-    de la primera hora con S sobre h, o None).
+    de la primera hora con S sobre h, o None). Con pendiente_min (°C por hora), alarma y primera
+    exigen también que la pendiente de las últimas `ventana_pendiente` medias sea al menos esa.
     """
     if len(medias) <= base_n:
         return None
@@ -24,13 +27,22 @@ def cusum_serie(medias, base_n, k=0.5, h=4.77, desde=0):
     s = 0.0
     serie = [0.0] * len(medias)
     primera = None
+    def sube(i):
+        if pendiente_min is None:
+            return True
+        if i + 1 < ventana_pendiente:
+            return False
+        p = pendiente(medias[i + 1 - ventana_pendiente:i + 1], ventana_pendiente)
+        return p is not None and p >= pendiente_min
+
     for i in range(max(base_n, desde), len(medias)):
         z = (medias[i] - mu) / sd
         s = max(0.0, s + z - k)
         serie[i] = s
-        if primera is None and s > h:
+        if primera is None and s > h and sube(i):
             primera = i
-    return {"mu": mu, "sd": sd, "S": serie, "alarma": serie[-1] > h, "primera": primera, "k": k, "h": h}
+    return {"mu": mu, "sd": sd, "S": serie, "alarma": serie[-1] > h and sube(len(medias) - 1),
+            "primera": primera, "k": k, "h": h}
 
 
 def ventana_deriva(serie_s, minimo=3, maximo=48):
