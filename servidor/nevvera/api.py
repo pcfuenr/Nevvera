@@ -67,6 +67,10 @@ class ReglaIn(BaseModel):
     aceptar_menos_exigente: bool = False
 
 
+class NombreIn(BaseModel):
+    nombre: str = Field(min_length=1, max_length=80)
+
+
 class EquipoIn(ReglaIn):
     nombre: str = Field(min_length=1, max_length=80)
     tipo: Literal['camara', 'vitrina', 'congelador']
@@ -510,6 +514,21 @@ def crear_app(cfg=None, reloj=time.time):
             servicio.registrar(db, "Configuración", f"Regla de {e.nombre}: límite {servicio.fmt(e.limite_c, 0)}°C "
                                f"y tolerancia de {e.tolerancia_min}min", servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
         return {"ok": True}
+
+    @app.put("/api/equipos/{equipo_id}/nombre")
+    def renombrar_equipo(equipo_id: int, datos: NombreIn, request: Request):
+        """El dueño cambia el nombre visible del equipo. El sensor no cambia: sigue con la misma clave."""
+        nombre = datos.nombre.strip()
+        if not nombre:
+            raise HTTPException(422, "Indique el nombre del equipo")
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            e = equipo_vigente(db, u, equipo_id)
+            if nombre != e.nombre:
+                anterior, e.nombre = e.nombre, nombre
+                servicio.registrar(db, "Configuración", f"Equipo {e.id} renombrado: {anterior} → {nombre}",
+                                   servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+            return {"id": e.id, "nombre": e.nombre}
 
     def validar_limite(tipo, regla):
         recomendado = -18 if tipo == 'congelador' else 5
