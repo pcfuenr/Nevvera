@@ -20,6 +20,18 @@ inline bool leer_numero(const char* desde, const char* clave, float* valor) {
   return true;
 }
 
+// Lee "silenciar":true de la respuesta: alguien confirmó en el panel la recepción de la excursión en curso.
+// Cualquier otra cosa (false, ausente en un servidor antiguo, cuerpo cortado) se toma como no silenciar.
+inline bool leer_silencio(const char* json) {
+  const char* p = json ? strstr(json, "\"silenciar\"") : nullptr;
+  if (!p) return false;
+  p += strlen("\"silenciar\"");
+  while (*p == ' ') p++;
+  if (*p++ != ':') return false;
+  while (*p == ' ') p++;
+  return strncmp(p, "true", 4) == 0;
+}
+
 // Devuelve false si la respuesta no trae una regla válida (servidor antiguo, cuerpo cortado o fuera de rango);
 // en ese caso la placa sigue con la que tenía.
 inline bool leer_regla(const char* json, int16_t* limite_centi, uint32_t* tolerancia_s) {

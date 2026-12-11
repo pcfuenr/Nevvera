@@ -311,6 +311,13 @@ def minutos_recuperacion(cfg, equipo):
     return min(cfg.recuperacion_min, max(1, equipo.tolerancia_min))
 
 
+def alarma_silenciada(db, equipo):
+    """La alarma local de la placa se silencia cuando alguien confirmó en el panel la recepción de la excursión en
+    curso. Sin internet la placa no se entera y sigue sonando, que es justo para lo que está."""
+    return db.scalars(select(Alerta.id).where(Alerta.equipo_id == equipo.id, Alerta.tipo == "excursion",
+                                              Alerta.estado == "abierta", Alerta.recibida_ts.is_not(None))).first() is not None
+
+
 def seguir_excursion(db, cfg, canales, nodo, ahora):
     """Acción y resolución son eventos distintos; solo datos continuos prueban recuperación."""
     if nodo.ultima_ts is None or nodo.ultimo_contacto is None or not (

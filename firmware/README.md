@@ -48,6 +48,12 @@ Módulo de 3 pines (trae la resistencia)      Sensor suelto de 4 pines (rejilla 
 
 El LED se enciende con la alarma o cuando el nodo no tiene WiFi.
 
+La alarma suena cuando el equipo lleva más que su tolerancia sobre el límite (la regla del panel llega en cada respuesta
+del servidor). Para apagar el buzzer, alguien confirma la recepción de la alerta en el panel: el servidor responde
+`"silenciar": true` y la placa calla el buzzer en su próximo envío (hasta 30 s), con el LED aún encendido. El silencio
+vale solo para esa excursión: cuando la temperatura vuelve al rango se borra, y la siguiente vuelve a sonar. Sin
+internet el aviso de silencio no llega y el buzzer sigue sonando, que es justo para lo que está.
+
 ## Compilar y grabar
 
 Con [arduino-cli](https://arduino.github.io/arduino-cli/) (o el IDE de Arduino con las mismas bibliotecas):

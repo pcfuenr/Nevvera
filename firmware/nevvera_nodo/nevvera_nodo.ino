@@ -87,7 +87,14 @@ int enviar_lote(const Lectura* l, size_t n) {
   String respuesta = codigo == 200 ? http.getString() : String();
   http.end();
   Serial.printf("Envio: %u lecturas, respuesta %d\n", (unsigned)n, codigo);
-  if (codigo == 200) aplicar_regla(respuesta.c_str());
+  if (codigo == 200) {
+    aplicar_regla(respuesta.c_str());
+    bool antes = alarma.silenciada();
+    alarma.silenciar(leer_silencio(respuesta.c_str()));
+    if (alarma.silenciada() != antes)
+      Serial.println(alarma.silenciada() ? "Alarma: silenciada desde el panel (el LED sigue encendido)" : "Alarma: sin silencio");
+    digitalWrite(PIN_BUZZER, alarma.buzzer());
+  }
   return codigo;
 }
 
@@ -123,10 +130,11 @@ void medir() {
   Lectura l{(uint32_t)ahora / PASO_S, (uint32_t)ahora, centi};
   buffer.agregar(l);
   suena = alarma.actualizar(l.ts, l.centi);
-  digitalWrite(PIN_BUZZER, suena);
+  digitalWrite(PIN_BUZZER, alarma.buzzer());
   actualizar_led();
   Serial.printf("Sensor %s: %.2f C, ts %u, en buffer %u, perdidas %u%s\n", NOMBRE_SENSOR, centi / 100.0,
-                (unsigned)l.ts, (unsigned)buffer.cantidad(), (unsigned)buffer.perdidas(), suena ? ", ALARMA" : "");
+                (unsigned)l.ts, (unsigned)buffer.cantidad(), (unsigned)buffer.perdidas(),
+                suena ? (alarma.buzzer() ? ", ALARMA" : ", ALARMA silenciada") : "");
 }
 
 void setup() {

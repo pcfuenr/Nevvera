@@ -317,6 +317,35 @@ static void test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta() {
   assert(a.limite() == 3000 && a.tolerancia() == 60);
 }
 
+static void test_lee_el_silencio_que_manda_el_servidor() {
+  assert(leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1},\"silenciar\":true}"));
+  assert(leer_silencio("{\"silenciar\": true}"));
+  assert(!leer_silencio("{\"silenciar\":false}"));
+  assert(!leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1}}"));   // servidor antiguo
+  assert(!leer_silencio("{\"silenciar\":tr") && !leer_silencio("") && !leer_silencio(nullptr));         // cortado o vacío
+}
+
+static void test_silenciar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango() {
+  AlarmaLocal a(3010, 60);
+  uint32_t t = 1000000;
+  a.silenciar(true);                                                     // sin excursión no hay nada que silenciar
+  assert(!a.silenciada());
+  for (int i = 0; i < 2; i++, t += 30) assert(!a.actualizar(t, 4000));   // 30 s sobre el límite
+  assert(a.actualizar(t, 4000) && a.buzzer());                           // al minuto suena
+  a.silenciar(true);                                                     // confirmaron la recepción en el panel
+  assert(!a.buzzer() && a.silenciada());
+  t += 30;
+  assert(a.actualizar(t, 4100) && !a.buzzer());                          // sigue alta: LED encendido, buzzer callado
+  t += 30;
+  assert(!a.actualizar(t, 2500) && !a.buzzer() && !a.silenciada());      // volvió al rango: se borra el silencio
+  for (int i = 0; i < 2; i++) { t += 30; a.actualizar(t, 4000); }
+  t += 30;
+  assert(a.actualizar(t, 4000) && a.buzzer());                           // una excursión nueva vuelve a sonar
+  a.silenciar(true);
+  a.silenciar(false);                                                    // el servidor dejó de pedir silencio
+  assert(a.buzzer());
+}
+
 int main() {
   setvbuf(stdout, nullptr, _IONBF, 0);
   test_24h_caben_en_2880();
@@ -344,6 +373,8 @@ int main() {
   test_lee_la_regla_que_manda_el_servidor();
   test_una_respuesta_sin_regla_o_mala_no_cambia_nada();
   test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta();
-  printf("25 pruebas del firmware OK\n");
+  test_lee_el_silencio_que_manda_el_servidor();
+  test_silenciar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango();
+  printf("27 pruebas del firmware OK\n");
   return 0;
 }

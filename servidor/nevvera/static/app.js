@@ -266,12 +266,14 @@ function vAlerta() {
   if (abierta && d.accion_ts) h += '<p class="mut">La acción quedó registrada. La alerta seguirá activa hasta verificar la recuperación de temperatura.</p>';
   else if (abierta && S.yo.rol !== 'lectura') {
     h += '<div class="acciones">' + (d.recibida_ts ? '' : '<button class="btn" onclick="recibirAlerta()">Confirmar recepción</button>') +
-      '<button class="btn ' + (d.recibida_ts ? '' : 'sec') + '" onclick="iniciarAccion()">Registrar acción correctiva</button></div>';
+      '<button class="btn ' + (d.recibida_ts ? '' : 'sec') + '" onclick="iniciarAccion()">Registrar acción correctiva</button></div>' +
+      (d.tipo === 'excursion' ? '<p class="mut">' + (d.recibida_ts ? 'El buzzer de la placa queda en silencio hasta que la temperatura vuelva al rango. El LED sigue encendido.'
+        : 'Al confirmar la recepción también se apaga el buzzer de la placa en su próximo envío (hasta 30 s).') + '</p>' : '');
   } else if (abierta) h += '<p class="mut">Su rol permite ver las alertas, pero no confirmarlas.</p>';
   return h + '</div></div>';
 }
 async function recibirAlerta() {
-  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento.'); await refrescar(); render(true); }
+  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento' + (S.det.tipo === 'excursion' ? ' y se apaga el buzzer de la placa.' : '.')); await refrescar(); render(true); }
   catch (e) { toast(e.message); }
 }
 

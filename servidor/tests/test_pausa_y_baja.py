@@ -76,6 +76,22 @@ def test_la_recuperacion_dura_lo_mismo_que_la_tolerancia_hasta_5_min(env, tolera
     assert servicio.minutos_recuperacion(env.app.state.cfg, eq) == minutos
 
 
+def test_confirmar_la_recepcion_silencia_la_alarma_de_la_placa(env):
+    silenciar = lambda temp: env.enviar(3, env.t, env.t, lambda ts: temp)["silenciar"]   # noqa: E731
+    aid = con_excursion(env)
+    env.t += 30
+    assert silenciar(9) is False                     # nadie la ha visto: la placa sigue sonando
+    assert env.c.post(f"/api/alertas/{aid}/recibir", headers=env.usuario()).status_code == 200
+    env.t += 30
+    assert silenciar(9) is True                      # recibida en el panel: la placa apaga el buzzer
+    avanzar(env, 6 * 60, 3)                          # se recupera y la alerta se resuelve
+    assert alertas(env) == [("excursion", "resuelta")]
+    env.t += 30
+    assert silenciar(3) is False
+    avanzar(env, 16 * 60, 9)                         # una excursión nueva vuelve a sonar hasta que alguien la reciba
+    env.t += 30
+    assert silenciar(9) is False
+
 
 def test_un_equipo_pausado_guarda_lecturas_pero_no_alerta(env):
     avanzar(env, 60, 3)

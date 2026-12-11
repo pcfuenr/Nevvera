@@ -7,15 +7,22 @@
 class AlarmaLocal {
  public:
   AlarmaLocal(int16_t limite_centi, uint32_t tolerancia_s) : limite_(limite_centi), tol_(tolerancia_s) {}
-  // Devuelve true si el buzzer debe sonar.
+  // Devuelve true si la alarma está activa (el LED se enciende). El buzzer, además, puede estar silenciado (buzzer()).
   bool actualizar(uint32_t ts, int16_t centi) {
     if (centi > limite_) {
       if (!sobre_) { sobre_ = true; desde_ = ts; }
     } else {
       sobre_ = false;
+      silenciada_ = false;           // el silencio vale solo para esta excursión: la próxima vuelve a sonar
     }
-    return sobre_ && (ts - desde_) >= tol_;
+    activa_ = sobre_ && (ts - desde_) >= tol_;
+    return activa_;
   }
+  // Alguien confirmó en el panel la recepción de la excursión en curso ("silenciar" en la respuesta del servidor):
+  // el buzzer se apaga hasta que la temperatura vuelva al rango. Sin internet no llega y el buzzer sigue sonando.
+  void silenciar(bool silencio) { silenciada_ = silencio && sobre_; }
+  bool buzzer() const { return activa_ && !silenciada_; }
+  bool silenciada() const { return silenciada_; }
   // Cambia la regla sin perder cuánto lleva sobre el límite. Devuelve true si algo cambió.
   bool configurar(int16_t limite_centi, uint32_t tolerancia_s) {
     if (limite_centi == limite_ && tolerancia_s == tol_) return false;
@@ -29,5 +36,5 @@ class AlarmaLocal {
  private:
   int16_t limite_;
   uint32_t tol_, desde_ = 0;
-  bool sobre_ = false;
+  bool sobre_ = false, activa_ = false, silenciada_ = false;
 };
