@@ -297,7 +297,7 @@ static void test_una_respuesta_sin_regla_o_mala_no_cambia_nada() {
   assert(!leer_regla("{\"regla\":{\"limite_c\":30.0,\"toler", &lim, &tol));                    // cuerpo cortado
   assert(!leer_regla("{\"regla\":{\"limite_c\":null,\"tolerancia_min\":15}}", &lim, &tol));
   assert(!leer_regla("{\"regla\":{\"limite_c\":80,\"tolerancia_min\":15}}", &lim, &tol));       // fuera de rango
-  assert(!leer_regla("{\"regla\":{\"limite_c\":5,\"tolerancia_min\":0}}", &lim, &tol));
+  assert(!leer_regla("{\"regla\":{\"limite_c\":5,\"tolerancia_min\":-1}}", &lim, &tol));
   assert(!leer_regla("{\"limite_c\":30,\"tolerancia_min\":1}", &lim, &tol));                    // sin "regla"
   assert(lim == 500 && tol == 900);
 }
@@ -315,6 +315,20 @@ static void test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta() {
   for (int i = 0; i < 2; i++) assert(!a.actualizar(t += 30, 3100));
   assert(a.actualizar(t += 30, 3100));                                  // 1 min sobre 30 °C
   assert(a.limite() == 3000 && a.tolerancia() == 60);
+}
+
+static void test_con_tolerancia_0_suena_con_la_primera_lectura_sobre_el_limite() {
+  int16_t lim = 0;
+  uint32_t tol = 99;
+  assert(leer_regla("{\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":0}}", &lim, &tol) && lim == 3010 && tol == 0);
+  AlarmaLocal a(3010, 60);
+  assert(a.configurar(lim, tol));
+  uint32_t t = 3000000;
+  assert(!a.actualizar(t, 3000));                    // bajo el límite
+  t += 30;
+  assert(a.actualizar(t, 3020) && a.buzzer());       // la primera lectura sobre el límite ya suena
+  t += 30;
+  assert(!a.actualizar(t, 3010) && !a.buzzer());     // justo en el límite no cuenta como sobre
 }
 
 static void test_lee_el_silencio_que_manda_el_servidor() {
@@ -412,6 +426,7 @@ int main() {
   test_lee_el_silencio_que_manda_el_servidor();
   test_confirmar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango();
   test_una_confirmacion_anterior_no_silencia_una_subida_nueva();
-  printf("28 pruebas del firmware OK\n");
+  test_con_tolerancia_0_suena_con_la_primera_lectura_sobre_el_limite();
+  printf("29 pruebas del firmware OK\n");
   return 0;
 }
