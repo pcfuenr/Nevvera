@@ -282,3 +282,12 @@ def test_outbox_usa_la_configuracion(tmp_path, monkeypatch):
     cfg.outbox = str(tmp_path / "o.jsonl")
     canal = crear_canales(cfg)["correo"]
     assert (canal.max_bytes, canal.conservar, canal.dias) == (2 * 1024 * 1024, 1, 7)
+
+
+def test_error_inesperado_en_hilo_de_aviso_queda_en_la_bitacora(env, monkeypatch):
+    from nevvera import servicio
+    monkeypatch.setattr(servicio, "despachar_aviso", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("falla en hilo")))
+    aid = crear_excursion(env)
+    bitacora = env.c.get("/api/bitacora", headers=env.usuario()).json()
+    assert any(f"Alerta {aid}. Error al enviar aviso en segundo plano: falla en hilo" in e["texto"] for e in bitacora)
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True

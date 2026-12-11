@@ -4,7 +4,6 @@ import importlib.util
 import json
 from pathlib import Path
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest

@@ -199,7 +199,9 @@ def resumir(muestras, canal="sms", modo="cronometro"):
 
 def texto(r, muestras, generado=None):
     generado = generado or datetime.now().strftime("%d/%m/%Y %H:%M")
-    fmt_s = lambda v: f"{v:.3f} s" if v is not None else "sin entregas"
+
+    def fmt_s(v):
+        return f"{v:.3f} s" if v is not None else "sin entregas"
     lineas = [
         f"Latencia de alertas hasta el teléfono (T-P5, meta p95 <= {int(r['meta_s'])} s). Generado el {generado}.",
         f"Canal: {r['canal']} | Modo: {r['modo']} | Muestras: {r['muestras']} (ok: {r['entregadas']}, fallos: {r['fallidas']}).",

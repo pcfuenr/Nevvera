@@ -3,7 +3,7 @@ import random
 
 from sqlalchemy import select
 
-from nevvera.modelos import Evento, Notificacion
+from nevvera.modelos import Alerta, Evento, Notificacion
 from tests.conftest import Entorno, T0
 
 
@@ -278,3 +278,44 @@ def test_avisos_en_segundo_plano_no_pierden_notificaciones_en_rafaga(env):
         assert len(notis) == 6 and {n.alerta_id for n in notis} == set(creadas)
         assert all(n.estado == "ok" for n in notis)
     assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True
+
+
+def test_al_arrancar_reenvia_alertas_abiertas_sin_notificacion(tmp_path):
+    """Si el proceso cae tras guardar una alerta y antes de enviarla, al arrancar reenvía solo las pendientes."""
+    url, outbox = f"sqlite:///{tmp_path / 'reinicio.db'}", str(tmp_path / "outbox.jsonl")
+    env1 = Entorno(tmp_path, url=url, outbox=outbox)
+    ya_avisada = crear_excursion(env1, equipo=1)
+    antes = len(env1.outbox())
+    with env1.db() as db:
+        huerfana = Alerta(equipo_id=3, tipo="excursion", estado="abierta", creada=T0 + 960,
+                          mensaje="Vitrina de carnes lleva 16min sobre 5°C. Ahora marca 7,5°C.")
+        cerrada = Alerta(equipo_id=4, tipo="excursion", estado="resuelta", creada=T0 + 960,
+                         resuelta_ts=T0 + 1300, mensaje="Ya resuelta.")
+        db.add_all([huerfana, cerrada])
+        db.commit()
+        huerfana_id, cerrada_id = huerfana.id, cerrada.id
+    env1.cerrar()
+
+    env2 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env2.esperar_avisos()
+        nuevos = env2.outbox()[antes:]
+        assert len(nuevos) == 2 and all("Vitrina de carnes" in m["texto"] for m in nuevos)
+        with env2.db() as db:
+            por_alerta = {}
+            for n in db.scalars(select(Notificacion)):
+                por_alerta.setdefault(n.alerta_id, []).append(n.estado)
+            assert por_alerta[ya_avisada] == ["ok", "ok"]
+            assert por_alerta[huerfana_id] == ["ok", "ok"]
+            assert cerrada_id not in por_alerta
+        assert env2.c.get("/api/bitacora/verificar", headers=env2.usuario()).json()["integra"] is True
+    finally:
+        env2.cerrar()
+
+    # Un segundo reinicio no duplica el aviso porque ya tiene Notificacion registrada.
+    env3 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env3.esperar_avisos()
+        assert len(env3.outbox()) == antes + 2
+    finally:
+        env3.cerrar()

@@ -204,6 +204,8 @@ def crear_app(cfg=None, reloj=time.time):
     if cfg.dev:
         with escribir() as db:
             sembrar(db, cfg, demo=True)
+    with escribir() as db:
+        servicio.reenviar_pendientes(db, cfg, canales, int(app.state.reloj()))
 
     def usuario_de(db, request, roles=None):
         clave = request.headers.get("x-api-key")

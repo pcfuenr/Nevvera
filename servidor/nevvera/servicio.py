@@ -223,6 +223,10 @@ def despachar_aviso(canales, aviso):
         return list(ex.map(enviar, envios))
 
 
+def _tipo_evento_aviso(tipo):
+    return {"persistencia": "Persistencia", "inicial": "Notificación"}.get(tipo, "Escalamiento")
+
+
 def registrar_resultados_aviso(db, aviso, resultados):
     """Guarda cada intento en Notificacion y deja el resumen en la bitácora encadenada."""
     envios = aviso["envios"]
@@ -240,8 +244,7 @@ def registrar_resultados_aviso(db, aviso, resultados):
     else:
         nombres = {"whatsapp": "WhatsApp", "sms": "SMS", "correo": "correo"}
         resumen = "Enviada por " + " y ".join(nombres[c] for c in ok)
-    evento_tipo = "Persistencia" if tipo == "persistencia" else "Notificación" if tipo == "inicial" else "Escalamiento"
-    registrar(db, evento_tipo, f"Alerta {alerta_id}. {resumen}", "Sistema", ahora, aviso["local_id"])
+    registrar(db, _tipo_evento_aviso(tipo), f"Alerta {alerta_id}. {resumen}", "Sistema", ahora, aviso["local_id"])
 
 
 class ColaAvisos:
@@ -275,6 +278,13 @@ class ColaAvisos:
                 registrar_resultados_aviso(db, aviso, resultados)
         except Exception as e:
             print("aviso:", e)
+            try:
+                with self.escribir() as db:
+                    registrar(db, _tipo_evento_aviso(aviso["tipo"]),
+                              f"Alerta {aviso['alerta_id']}. Error al enviar aviso en segundo plano: {e}",
+                              "Sistema", aviso["ahora"], aviso["local_id"])
+            except Exception as e2:
+                print("aviso bitácora:", e2)
 
     def esperar(self, timeout=10.0):
         """Espera a que terminen todos los avisos encolados y queden guardados en la base."""
@@ -310,6 +320,24 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
         return
     resultados = despachar_aviso(canales, aviso)
     registrar_resultados_aviso(db, aviso, resultados)
+
+
+def reenviar_pendientes(db, cfg, canales, ahora):
+    """Al arrancar, reenvía el aviso inicial de alertas abiertas que quedaron sin ninguna Notificacion (T-P4)."""
+    con_aviso = select(Notificacion.id).where(Notificacion.alerta_id == Alerta.id).exists()
+    huerfanas = db.scalars(
+        select(Alerta).where(Alerta.estado == "abierta", Alerta.recibida_ts.is_(None), ~con_aviso).order_by(Alerta.id)
+    ).all()
+    reenviadas = []
+    for a in huerfanas:
+        eq = db.get(Equipo, a.equipo_id)
+        if not eq or not vigilado(eq):
+            continue
+        if not preparar_aviso(db, cfg, canales, a, eq, "inicial", ahora)["envios"]:
+            continue
+        notificar(db, cfg, canales, a, eq, "inicial", ahora)
+        reenviadas.append(a.id)
+    return reenviadas
 
 
 # Alertas
