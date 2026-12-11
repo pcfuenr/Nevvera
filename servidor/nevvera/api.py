@@ -481,19 +481,30 @@ def crear_app(cfg=None, reloj=time.time):
             servicio.registrar(db, 'Configuración', f'Equipo {eq.id} registrado: {eq.nombre}', servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
             return {'id': eq.id, 'token_nodo': token}
 
-    def cambiar_equipo(equipo_id, request, accion):
+    def cambiar_equipo(equipo_id, request, accion, roles=("dueno",)):
         with escribir() as db:
-            u = usuario_de(db, request, ["dueno"])
+            u = usuario_de(db, request, list(roles))
             accion(db, equipo_vigente(db, u, equipo_id), u, int(app.state.reloj()))
         return {"ok": True}
 
+    PAUSAN = ("dueno", "encargado")     # el encargado pausa y reanuda (p. ej. una limpieza); eliminar y las reglas son del dueño
+
     @app.post("/api/equipos/{equipo_id}/pausar")
     def pausar_equipo(equipo_id: int, request: Request):
-        return cambiar_equipo(equipo_id, request, servicio.pausar)
+        """Pausar cierra las alertas abiertas del equipo. Por eso el encargado no puede pausar un equipo con una alerta
+        abierta: sería silenciarla antes de que escale al dueño. El dueño sí puede."""
+        with escribir() as db:
+            u = usuario_de(db, request, list(PAUSAN))
+            eq = equipo_vigente(db, u, equipo_id)
+            if u.rol == "encargado" and servicio.tiene_alerta_abierta(db, eq):
+                raise HTTPException(409, "El equipo tiene una alerta abierta. Atiéndala hasta que se resuelva o pida "
+                                         "al dueño que lo pause.")
+            servicio.pausar(db, eq, u, int(app.state.reloj()))
+        return {"ok": True}
 
     @app.post("/api/equipos/{equipo_id}/reanudar")
     def reanudar_equipo(equipo_id: int, request: Request):
-        return cambiar_equipo(equipo_id, request, servicio.reanudar)
+        return cambiar_equipo(equipo_id, request, servicio.reanudar, PAUSAN)
 
     @app.post("/api/equipos/{equipo_id}/eliminar")
     def eliminar_equipo(equipo_id: int, request: Request):
