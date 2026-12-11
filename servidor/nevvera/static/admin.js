@@ -101,6 +101,22 @@ function camposRegla(id,tipo,limite,tolerancia) {
 function reglaForm(id) { return {limite_c:+document.getElementById(id+'-lim').value,tolerancia_min:+document.getElementById(id+'-tol').value,aceptar_menos_exigente:document.getElementById(id+'-aceptar').checked}; }
 // Señala en el formulario el campo vacío o fuera de rango antes de enviarlo.
 const camposValidos = (...ids) => ids.every(id => document.getElementById(id).reportValidity());
+function datosOperacionHtml(datos) {
+  if (!datos || datos.local_id !== S.yo?.local_id) return '<p class="mut">Esperando datos del local.</p>';
+  const latencia = datos.latencia_media_ms === null ? 'Sin lotes exitosos' : fmt(datos.latencia_media_ms, 1) + 'ms';
+  return '<p class="mut">Últimos ' + fmt(datos.ventana_s, 0) + 's. La latencia corresponde a los lotes exitosos.</p>' +
+    '<div class="row"><span>Lecturas por segundo</span><b class="num">' + fmt(datos.lecturas_por_s, 2) + '</b></div>' +
+    '<div class="row"><span>Latencia media</span><b class="num">' + latencia + '</b></div>' +
+    '<div class="row"><span>Lotes con error</span><b class="num">' + fmt(datos.errores, 0) + '</b></div>';
+}
+function operacionHtml(datos) {
+  return '<section class="card" aria-labelledby="titulo-operacion"><h2 class="titulo" id="titulo-operacion">Operación de ingesta</h2>' +
+    '<div id="datos-operacion">' + datosOperacionHtml(datos) + '</div></section>';
+}
+function actualizarOperacion() {
+  const bloque = document.getElementById('datos-operacion');
+  if (bloque && S.yo?.rol === 'dueno') bloque.innerHTML = datosOperacionHtml(S.estado?.operacion);
+}
 function administracionHtml(e) {
   return '<details class="card"><summary>Administrar local y equipos</summary>' +
     '<label for="nombre-local" class="mut">Nombre del local</label><input id="nombre-local" class="campo" maxlength="80" value="' + esc(e.local) + '"><button class="btn sm sec" onclick="guardarLocal()">Guardar nombre</button>' +

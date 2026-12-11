@@ -71,7 +71,10 @@ async function refrescar(periodica) {
   catch (e) { S.conectado = false; if (S.yo && ['inicio', 'equipo'].includes(S.view)) render(true); return; }
   finally { actualizando = null; listo(); pintarConexion(); }
   if (S.view === 'inicio' || S.view === 'equipo' || S.view === 'alertas') render(true);
-  else pintarNav();
+  else {
+    pintarNav();
+    if (S.view === 'local') actualizarOperacion();
+  }
 }
 function pintarConexion() {
   const aviso = document.getElementById('connection');
@@ -385,7 +388,7 @@ async function vLocal() {
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
     '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
   h += cambioLocalHtml(y);
-  if (dueno) h += seguridadHtml(y) + administracionHtml(e) + await personasHtml();
+  if (dueno) h += seguridadHtml(y) + operacionHtml(e.operacion) + administracionHtml(e) + await personasHtml();
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : (y.rol === 'encargado' ? pausaEncargado(e) : '') + '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
