@@ -6,7 +6,7 @@ Meta: una persona que recibe una alerta en el celular la confirma en 90 s o meno
 
 ## Qué se necesita
 
-- Un computador con el servidor en modo demostración (`docker compose up` en `servidor/`, que trae `NEVVERA_DEV=1` y claves demo). No usar el VPS: la prueba crea alertas y lecturas falsas.
+- Un computador con una instancia exclusiva de demostración (`docker compose -p nevvera-usabilidad up` en `servidor/`, con `NEVVERA_DEV=1` y claves demo). No usar el VPS: la prueba crea alertas y lecturas falsas. Los puertos 8000 y 8443 deben estar libres.
 - El celular de la persona, o uno prestado, en la misma red wifi que el computador.
 - Un cronómetro (el del celular de quien dirige la prueba).
 - Esta guía y `resultados.csv` abiertos para anotar.
@@ -15,9 +15,9 @@ Meta: una persona que recibe una alerta en el celular la confirma en 90 s o meno
 
 Cada persona empieza con la base vacía, así todas ven la misma pantalla.
 
-1. En `servidor/`: `docker compose down -v` y luego `docker compose up -d --build`. Esperar a que `http://localhost:8000` responda.
+1. En `servidor/`: `docker compose -p nevvera-usabilidad down -v` y luego `docker compose -p nevvera-usabilidad up -d --build`. Esto borra solo los volúmenes del proyecto de prueba; conservar siempre `-p nevvera-usabilidad`. Esperar a que `http://localhost:8000` responda.
 2. Averiguar la IP del computador en la red (`ipconfig` en Windows) y abrir en el celular `http://IP:8000`.
-3. Iniciar sesión con la clave `encargado1-demo` (encargada de turno). Dejar el celular en la pantalla de Inicio, sobre la mesa.
+3. Iniciar sesión con la clave `encargado1-demo` (encargada de turno), aceptar el aviso de privacidad y dejar el celular en la pantalla de Inicio, sobre la mesa. El inicio de sesión y el aviso no forman parte del tiempo medido.
 4. Leerle a la persona el guion (abajo). No mostrarle el panel antes.
 
 ## Guion para la persona

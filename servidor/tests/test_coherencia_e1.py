@@ -1,6 +1,7 @@
+import pytest
 import pyotp
 from sqlalchemy import select
-from nevvera.modelos import Alerta, Evento, Membresia, Usuario, Nodo, Equipo
+from nevvera.modelos import Alerta, Membresia, Usuario, Nodo, Equipo
 from nevvera import servicio
 from tests.test_alertas import crear_excursion, tick
 
@@ -33,7 +34,9 @@ def test_deriva_no_se_borra_al_registrar_accion(env, monkeypatch):
     env.enviar(3, env.t, env.t, lambda _: 3)
     with env.db() as db:
         a = Alerta(equipo_id=3, tipo='deriva', creada=env.t-4*3600, mensaje='Deriva')
-        db.add(a); db.commit(); aid = a.id
+        db.add(a)
+        db.commit()
+        aid = a.id
     r = env.c.post(f'/api/alertas/{aid}/confirmar', headers=env.usuario(),
                    json={'causa':'Puerta mal cerrada', 'acciones':['Cerré la puerta']})
     assert r.json()['estado'] == 'abierta'
@@ -136,3 +139,25 @@ def test_csv_preserva_comas_comillas_y_hash(env):
     assert servicio.sha(cuerpo) == firma.strip()
     filas = list(csv.reader(io.StringIO(reporte)))
     assert any(len(f) == 4 and f[1] == nombre for f in filas)
+
+
+def test_secreto_totp_cifrado_con_aes_256_gcm(env, tmp_path):
+    from cryptography.exceptions import InvalidTag
+    from nevvera import seguridad
+    secret, _ = preparar(env, tmp_path)
+    with env.db() as db:
+        guardado = db.scalars(select(Usuario).where(Usuario.totp_secret.isnot(None))).one().totp_secret
+    assert guardado.startswith('v2.') and seguridad.descifrar(env.cfg, guardado) == secret
+    crudo = seguridad.material(env.cfg)
+    assert len(crudo) == 32 and len(seguridad.clave_aes(crudo)) == 32          # AES-256
+    # Cada cifrado usa un nonce nuevo, y un secreto alterado o con otra clave no se descifra
+    assert seguridad.cifrar(env.cfg, secret) != seguridad.cifrar(env.cfg, secret)
+    import base64
+    datos = bytearray(base64.urlsafe_b64decode(guardado[3:]))
+    datos[-1] ^= 1
+    with pytest.raises(InvalidTag):
+        seguridad.descifrar(env.cfg, 'v2.' + base64.urlsafe_b64encode(bytes(datos)).decode())
+    with pytest.raises(InvalidTag):
+        seguridad.descifrar_con(b'x' * 32, guardado)
+    with pytest.raises(ValueError, match='0007'):
+        seguridad.descifrar(env.cfg, 'gAAAAAformatoanterior')

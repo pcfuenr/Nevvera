@@ -10,6 +10,7 @@ Uso (desde la raíz del repo):
 import argparse
 import csv
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -21,35 +22,55 @@ COLUMNAS = ["participante", "fecha", "perfil", "dispositivo", "t_cronometro_s", 
 
 
 def si(valor):
-    return valor.strip().lower() in ("si", "sí", "s", "1", "true")
+    valor = valor.strip().lower()
+    if valor in ("si", "sí", "s", "1", "true"):
+        return True
+    if valor in ("no", "n", "0", "false"):
+        return False
+    raise ValueError("completo y ayuda deben indicar si o no")
 
 
 def numero(valor):
     valor = valor.strip().replace(",", ".")
-    return float(valor) if valor else None
+    if not valor:
+        return None
+    n = float(valor)
+    if not math.isfinite(n) or n < 0:
+        raise ValueError("Los tiempos y errores deben ser números finitos y no negativos")
+    return n
 
 
 def leer(ruta):
-    with open(ruta, encoding="utf-8", newline="") as f:
+    with open(ruta, encoding="utf-8-sig", newline="") as f:
         lector = csv.DictReader(f)
         faltan = [c for c in COLUMNAS if c not in (lector.fieldnames or [])]
         if faltan:
             raise ValueError(f"Faltan columnas en {ruta}: {', '.join(faltan)}")
-        filas = [fila for fila in lector if fila["participante"].strip()]
+        filas = list(lector)
     for fila in filas:
-        if numero(fila["t_cronometro_s"]) is None and si(fila["completo"]):
-            raise ValueError(f"{fila['participante']}: falta el tiempo del cronómetro")
+        if None in fila or any(v is None for v in fila.values()):
+            raise ValueError("Hay una fila con columnas incompletas o adicionales")
     return filas
 
 
 def resumir(filas):
     casos = []
+    participantes = set()
     for f in filas:
+        participante = f["participante"].strip()
+        if not participante or participante.casefold() in participantes:
+            raise ValueError("Cada participante necesita un identificador único y no vacío")
+        participantes.add(participante.casefold())
         t = numero(f["t_cronometro_s"])
         completo, ayuda = si(f["completo"]), si(f["ayuda"])
-        casos.append({"participante": f["participante"].strip(), "perfil": f["perfil"].strip(), "t_s": t,
+        if completo and t is None:
+            raise ValueError(f"{participante}: falta el tiempo del cronómetro")
+        errores = numero(f["errores"])
+        if errores is None or not errores.is_integer():
+            raise ValueError(f"{participante}: errores debe ser un entero no negativo")
+        casos.append({"participante": participante, "perfil": f["perfil"].strip(), "t_s": t,
                       "t_conf_s_servidor": numero(f["t_conf_s_servidor"]), "completo": completo, "ayuda": ayuda,
-                      "errores": int(numero(f["errores"]) or 0), "cumple": completo and not ayuda and t is not None and t <= META_S})
+                      "errores": int(errores), "cumple": completo and not ayuda and t is not None and t <= META_S})
     tiempos = [c["t_s"] for c in casos if c["completo"] and c["t_s"] is not None]
     return {
         "meta_s": META_S, "participantes": len(casos), "completaron": sum(c["completo"] for c in casos),
@@ -92,7 +113,7 @@ def principal(argv=None):
     args = p.parse_args(argv)
     try:
         r = resumir(leer(args.csv))
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         print(e, file=sys.stderr)
         return 1
     if not r["participantes"]:

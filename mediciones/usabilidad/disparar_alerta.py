@@ -51,6 +51,8 @@ def enviar(llamada, nodo, lecturas):
 
 def disparar(llamada, ahora):
     """Carga la última hora de los 4 nodos. Devuelve las alertas nuevas y la hora desde la que la vitrina está alta."""
+    if not llamada("/api/salud", None, None).get("demo"):
+        raise ValueError("La prueba solo se ejecuta contra un servidor en modo demostración")
     ahora -= ahora % 30
     desde_alta = ahora - MINUTOS_ALTA * 60
     nuevas = []
@@ -69,7 +71,7 @@ def mantener(llamada, ultimo, ahora, desde_alta):
 
 def ultima_alerta(llamada):
     alertas = llamada("/api/alertas", None, {"x-api-key": CLAVE_ENCARGADO})
-    return alertas[0] if alertas else None
+    return next((a for a in alertas if a["equipo_id"] == EQUIPO_ALERTA and a["tipo"] == "excursion"), None)
 
 
 def hora(ts):
@@ -105,6 +107,9 @@ def principal(argv=None):
         while True:
             time.sleep(30)
             ultimo = mantener(llamada, ultimo, int(time.time()), desde_alta)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
     except urllib.error.URLError as e:
         print(f"No se pudo conectar con {args.url}: {e}", file=sys.stderr)
         return 1

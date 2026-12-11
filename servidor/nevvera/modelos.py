@@ -73,6 +73,7 @@ class Usuario(Base):
     correo: Mapped[str] = mapped_column(String(120), nullable=True)
     telefono: Mapped[str] = mapped_column(String(20), nullable=True)
     consent_wa: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_sms: Mapped[bool] = mapped_column(Boolean, default=False)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True)
     totp_secret: Mapped[str] = mapped_column(Text, nullable=True)
     totp_pending: Mapped[str] = mapped_column(Text, nullable=True)
@@ -80,6 +81,8 @@ class Usuario(Base):
     totp_ultimo: Mapped[int] = mapped_column(BigInteger, nullable=True)
     auth_fallos: Mapped[int] = mapped_column(Integer, nullable=True)
     auth_bloqueo: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_aceptada_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    privacidad_version: Mapped[str] = mapped_column(String(20), nullable=True)
     seudonimizado_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)   # baja cumplida: ya no identifica a nadie
 
 
@@ -163,6 +166,19 @@ class Notificacion(Base):
     ts: Mapped[int] = mapped_column(BigInteger)
     estado: Mapped[str] = mapped_column(String(8))          # ok o error
     latencia_ms: Mapped[int] = mapped_column(Integer)
+
+
+class ReporteEmitido(Base):
+    """Cada reporte CSV que entregó el servidor, con su SHA-256. La verificación compara contra esta tabla: un
+    reporte alterado con el hash recalculado no aparece aquí."""
+    __tablename__ = "reporte_emitido"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"))
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
+    desde: Mapped[int] = mapped_column(BigInteger)          # período [desde, hasta), en segundos UTC
+    hasta: Mapped[int] = mapped_column(BigInteger)
+    hash: Mapped[str] = mapped_column(String(64), index=True)
+    ts: Mapped[int] = mapped_column(BigInteger)
 
 
 class Evento(Base):

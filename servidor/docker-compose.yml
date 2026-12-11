@@ -1,5 +1,15 @@
+# Registros de los contenedores (docker logs) con tope: 3 archivos de 10 MB por servicio, el más viejo se borra
+# (brecha B9 de docs/cumplimiento_ley_21719.md).
+x-registros: &registros
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   db:
+    <<: *registros
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: nevvera
@@ -13,6 +23,7 @@ services:
       timeout: 3s
       retries: 20
   app:
+    <<: *registros
     build: .
     depends_on:
       db:
@@ -21,13 +32,16 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://nevvera:cambiar-esta-clave@db:5432/nevvera
       NEVVERA_DEV: "1"          # claves demo. Quitar en producción
-      NEVVERA_OUTBOX: /tmp/outbox.jsonl
+      NEVVERA_SILENCIO_MIN: ${NEVVERA_SILENCIO_MIN:-4}
+      NEVVERA_WATCHDOG_S: ${NEVVERA_WATCHDOG_S:-30}
+      NEVVERA_OUTBOX: /tmp/outbox.jsonl   # modo simulado: se rota a los 5 MB o 15 días (brecha B8)
       NEVVERA_SECRET_KEY_FILE: /data/nevvera.key
     volumes:
       - seguridad:/data
     ports:
       - "8000:8000"
   proxy:                        # HTTPS en https://localhost:8443 (certificado local de desarrollo, ver Caddyfile)
+    <<: *registros
     image: caddy:2-alpine
     depends_on:
       - app
@@ -39,6 +53,7 @@ services:
     ports:
       - "8443:443"
   respaldo:                     # respaldo cifrado diario. Se activa con: docker compose --profile respaldo up -d
+    <<: *registros
     profiles: ["respaldo"]      # requiere la clave en ./secretos/respaldo.key, ver docs/respaldos.md
     build:
       context: .

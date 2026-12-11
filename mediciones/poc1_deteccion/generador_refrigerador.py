@@ -5,9 +5,11 @@ mercadería y tres fallas (corte de energía, puerta abierta, degradación lenta
 Detectores: umbral con persistencia (regla simple) y CUSUM sobre el nivel de temperatura.
 Tambien trae un CUSUM sobre el ciclo de trabajo del compresor (se descarto en las pruebas).
 """
-import sys, json, math
-import numpy as np
+import json
+import sys
 from concurrent.futures import ProcessPoolExecutor
+
+import numpy as np
 
 DT = 0.5                     # minutos por muestra (30 s)
 K = 1.0 / (8 * 60)           # fuga térmica, constante de tiempo 8 h con carga

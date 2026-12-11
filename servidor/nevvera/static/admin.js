@@ -8,8 +8,9 @@ async function cambiarLocal(id) { try { await api('/auth/local', {method:'POST',
 async function personasHtml() {
   const lista = S.miembros = await api('/miembros').catch(() => []);
   const solicitudes = S.solicitudesPendientes = await api('/derechos/pendientes');
-  const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + (m.turno ? ' · turno ' + m.turno : '') + '</span></span>' +
-    (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</div>';
+  const fila = m => '<div class="row" style="padding:4px 0"><span>' + esc(m.nombre) + ' <span class="mut">' + esc(m.rol_texto) + (m.turno ? ' · turno ' + m.turno : '') + (m.telefono ? ' · ' + esc(m.telefono) : ' · sin teléfono') + '</span></span>' +
+    '<span style="display:flex;gap:6px">' + (m.activa ? '<button class="btn sm sec" onclick="editarTelefonoMiembro(' + m.id + ')">Teléfono</button>' : '') +
+    (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</span></div>';
   const solicitud = q => {
     const aviso = q.plazo_vencido ? '<p class="mut">Plazo de 30 días vencido; requiere atención.</p>'
       : q.aviso_plazo ? '<p class="mut">Aviso: quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
@@ -18,12 +19,13 @@ async function personasHtml() {
       : q.tipo === 'rectificacion'
       ? '<label class="mut" for="derecho-nombre-' + q.id + '">Nombre corregido</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.nombre) + '">' +
         '<label class="mut" for="derecho-correo-' + q.id + '">Correo corregido (vacío para quitarlo)</label><input class="campo" id="derecho-correo-' + q.id + '" type="email" maxlength="120" value="' + esc(q.correo || '') + '">' +
+        '<label class="mut" for="derecho-telefono-' + q.id + '">Teléfono corregido (+569...; vacío para quitarlo)</label><input class="campo" id="derecho-telefono-' + q.id + '" inputmode="tel" maxlength="32" value="' + esc(q.telefono || '') + '">' +
         '<button class="btn sm" onclick="resolverDerecho(' + q.id + ',\'rectificacion\')">Guardar rectificación</button>'
       : q.tipo === 'supresion'
         ? '<p class="mut">Se quitará el acceso a este local. El historial se conservará y la seudonimización seguirá el plazo de baja existente.</p>' +
           '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'supresion\')">Revocar acceso y resolver</button>'
         : '<p class="mut">Se retirará el consentimiento para avisos de WhatsApp en todos los locales de esta cuenta.</p>' +
-          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y resolver</button>';
+          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y SMS y resolver</button>';
     const rechazo = sinDatos || q.tipo === 'supresion' || q.tipo === 'oposicion'
       ? '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar solicitud</button>' : '';
     return '<div class="card"><div class="row"><b>' + esc(({rectificacion:'Rectificación',supresion:'Supresión',oposicion:'Oposición'})[q.tipo] || q.tipo) +
@@ -32,11 +34,12 @@ async function personasHtml() {
   };
   return '<details class="card"><summary>Personas con acceso al local</summary>' + lista.map(fila).join('') +
     '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
-    '<h2 class="titulo">Dar acceso</h2><label class="mut" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
-    '<label class="mut" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
-    '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
-    '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
-    '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
+    '<div class="subsec"><h2 class="titulo">Dar acceso a otra persona</h2><label class="mut field-lbl" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
+    '<label class="mut field-lbl" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
+    '<div id="mb-turno-c"><label class="mut field-lbl" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
+    '<label class="mut field-lbl" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
+    '<label class="mut field-lbl" for="mb-telefono">Teléfono para WhatsApp y SMS (opcional)</label><input class="campo" id="mb-telefono" inputmode="tel" maxlength="32" placeholder="+56912345678">' +
+    '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></div></details>' +
     '<details class="card"><summary>Solicitudes de datos (' + solicitudes.length + ' pendientes)</summary>' +
     (solicitudes.length ? solicitudes.map(solicitud).join('') : '<p class="mut">No hay solicitudes pendientes.</p>') + '</details>' +
     (S.nuevaClave ? '<section class="card"><h2 class="titulo">Clave de ' + esc(S.nuevaClave.nombre) + '</h2><p class="mut">Entrégala en persona. Solo se muestra una vez.</p><input class="campo" readonly aria-label="Clave de acceso nueva" value="' + esc(S.nuevaClave.clave) + '"><button class="btn sm sec" onclick="S.nuevaClave=null;render()">Ya la entregué</button></section>' : '');
@@ -44,7 +47,8 @@ async function personasHtml() {
 async function agregarMiembro() {
   const rol = document.getElementById('mb-rol').value;
   try { S.nuevaClave = await api('/miembros', {method:'POST', body:JSON.stringify({nombre:document.getElementById('mb-nombre').value, rol,
-      turno: rol === 'encargado' ? +document.getElementById('mb-turno').value : null, correo: document.getElementById('mb-correo').value || null})});
+      turno: rol === 'encargado' ? +document.getElementById('mb-turno').value : null, correo: document.getElementById('mb-correo').value || null,
+      telefono: document.getElementById('mb-telefono').value || null})});
     render(); toast('Acceso creado');
   } catch(e){ toast(e.message); }
 }
@@ -58,6 +62,7 @@ async function resolverDerecho(id, tipo) {
   if (tipo === 'rectificacion') {
     datos.nombre = document.getElementById('derecho-nombre-' + id).value;
     datos.correo = document.getElementById('derecho-correo-' + id).value;
+    datos.telefono = document.getElementById('derecho-telefono-' + id).value;
   } else if (tipo === 'supresion' && !confirm('Se revocará el acceso de esta persona a este local. ¿Continuar?')) return;
   try {
     await api('/derechos/' + id + '/resolver', {method:'POST', body:JSON.stringify(datos)});
@@ -96,19 +101,64 @@ function camposRegla(id,tipo,limite,tolerancia) {
 function reglaForm(id) { return {limite_c:+document.getElementById(id+'-lim').value,tolerancia_min:+document.getElementById(id+'-tol').value,aceptar_menos_exigente:document.getElementById(id+'-aceptar').checked}; }
 // Señala en el formulario el campo vacío o fuera de rango antes de enviarlo.
 const camposValidos = (...ids) => ids.every(id => document.getElementById(id).reportValidity());
-function administracionHtml(e) {
-  return '<details class="card"><summary>Administrar local y equipos</summary><label for="nombre-local" class="mut">Nombre del local</label><input id="nombre-local" class="campo" maxlength="80" value="'+esc(e.local)+'"><button class="btn sm sec" onclick="guardarLocal()">Guardar nombre</button><h2 class="titulo">Agregar equipo y nodo</h2><label for="nuevo-nombre" class="mut">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" required placeholder="Ej. Congelador de bodega"><label for="nuevo-tipo" class="mut">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select><div id="nueva-regla">'+camposRegla('nuevo','camara',5,15)+'</div><button class="btn" onclick="crearEquipo()">Crear equipo y credencial del nodo</button></details>' +
-    (S.nuevoNodo ? '<section class="card"><h2 class="titulo">Configurar el nodo del equipo #'+S.nuevoNodo.id+'</h2><p class="mut">Copia esta credencial en TOKEN_NODO del firmware. Solo se entrega una vez; al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Credencial del nuevo nodo" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar credencial</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
+function datosOperacionHtml(datos) {
+  if (!datos || datos.local_id !== S.yo?.local_id) return '<p class="mut">Esperando datos del local.</p>';
+  const latencia = datos.latencia_media_ms === null ? 'Sin lotes exitosos' : fmt(datos.latencia_media_ms, 1) + 'ms';
+  return '<p class="mut">Últimos ' + fmt(datos.ventana_s, 0) + 's. La latencia corresponde a los lotes exitosos.</p>' +
+    '<div class="row"><span>Lecturas por segundo</span><b class="num">' + fmt(datos.lecturas_por_s, 2) + '</b></div>' +
+    '<div class="row"><span>Latencia media</span><b class="num">' + latencia + '</b></div>' +
+    '<div class="row"><span>Lotes con error</span><b class="num">' + fmt(datos.errores, 0) + '</b></div>';
 }
-async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Credencial copiada');}catch(e){toast('Selecciona y copia la credencial desde el campo.');}}
+function operacionHtml(datos) {
+  return '<section class="card" aria-labelledby="titulo-operacion"><h2 class="titulo" id="titulo-operacion">Operación de ingesta</h2>' +
+    '<div id="datos-operacion">' + datosOperacionHtml(datos) + '</div></section>';
+}
+function actualizarOperacion() {
+  const bloque = document.getElementById('datos-operacion');
+  if (bloque && S.yo?.rol === 'dueno') bloque.innerHTML = datosOperacionHtml(S.estado?.operacion);
+}
+function administracionHtml(e) {
+  return '<details class="card"><summary>Nombre de este local</summary>' +
+    '<p class="mut">Cambia el nombre visible de este local en el panel y los reportes.</p>' +
+    '<label for="nombre-local" class="mut field-lbl">Nombre actual</label><div class="inline-form"><input id="nombre-local" class="campo" maxlength="80" value="' + esc(e.local) + '"><button class="btn sm" onclick="guardarLocal()">Guardar nombre</button></div></details>' +
+    '<details class="card"><summary>Agregar equipo y sensor</summary>' +
+    '<p class="mut">Se agregará a <b>' + esc(e.local) + '</b>. Al crearlo se generará la clave para configurar su sensor.</p>' +
+    '<label for="nuevo-nombre" class="mut field-lbl">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" required placeholder="Ej. Congelador de bodega">' +
+    '<label for="nuevo-tipo" class="mut field-lbl">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select>' +
+    '<div id="nueva-regla">' + camposRegla('nuevo','camara',5,15) + '</div>' +
+    '<button class="btn" onclick="crearEquipo()">Agregar equipo y generar clave del sensor</button></details>' +
+    '<details class="card"><summary>Crear otro local</summary>' +
+    '<p class="mut">Crea un local aparte, con sus propios equipos, personas y alertas. Usted queda como dueño.</p>' +
+    '<label for="nuevo-local-nombre" class="mut field-lbl">Nombre del nuevo local</label><div class="inline-form"><input id="nuevo-local-nombre" class="campo" maxlength="80" required placeholder="Ej. Carnicería Centro"><button class="btn sm sec" onclick="crearLocal()">Crear local</button></div></details>' +
+    (S.nuevoNodo ? '<section id="credencial-nodo" class="card"><h2 class="titulo">Configurar el sensor de ' + esc(S.nuevoNodo.nombre || ('equipo #' + S.nuevoNodo.id)) + '</h2><p class="mut">Copia esta clave en TOKEN_NODO del firmware del sensor. Solo se muestra una vez: al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Clave del sensor" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar clave</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
+}
+async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Clave copiada');}catch(e){toast('Selecciona y copia la clave desde el campo.');}}
 async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
-async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
+async function crearLocal(){if(!camposValidos('nuevo-local-nombre'))return;try{await api('/locales',{method:'POST',body:JSON.stringify({nombre:document.getElementById('nuevo-local-nombre').value})});S.yo=await api('/yo');await refrescar();render();toast('Local creado y seleccionado');}catch(e){toast(e.message);}}
+async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su sensor con la clave.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
+// Dueño y encargado pueden pausar y reanudar; rotar token, eliminar y cambiar la regla son solo del dueño.
+const botonPausa = q => q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
+  : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>';
+const textoPausa = q => '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el sensor se desconecte.') + '</p>';
 function accionesEquipo(q) {
-  return ' ' + (q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
-    : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>') +
-    ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' +
-    '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el nodo se desconecte.') + '</p>';
+  return ' ' + botonPausa(q) + ' <button class="btn sm sec" onclick="rotarTokenNodo(' + q.id + ')">Cambiar clave del sensor</button>' +
+    ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' + textoPausa(q);
+}
+function pausaEncargado(e) {
+  return e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + (q.pausado ? ' · <span class="mut">en pausa</span>' : '') + '</span>' + botonPausa(q) + '</div>').join('') +
+    '<p class="mut">Pause un equipo durante una limpieza o una mantención: guarda las lecturas, pero no avisa hasta reanudarlo. Queda en la bitácora. Un equipo con una alerta abierta solo lo puede pausar el dueño.</p>';
+}
+async function rotarTokenNodo(id) {
+  const q = eqDe(id);
+  if (!q) { render(); toast('Ese equipo ya no está en el local'); return; }
+  if (!confirm('¿Cambiar la clave del sensor de ' + q.nombre + '? La clave anterior dejará de funcionar de inmediato y deberá cargar la nueva en el sensor.')) return;
+  try {
+    S.nuevoNodo = await api('/equipos/' + id + '/rotar-token', {method: 'POST'});
+    await refrescar(); await render();
+    document.getElementById('credencial-nodo')?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    toast('Clave cambiada. Cargue la nueva en el sensor.');
+  } catch (e) { toast(e.message); }
 }
 async function cambiarEquipo(id, accion) {
   const q = eqDe(id);
@@ -121,4 +171,14 @@ async function cambiarEquipo(id, accion) {
     await refrescar(); render();
     toast({pausar: 'Equipo pausado', reanudar: 'Equipo reanudado', eliminar: 'Equipo eliminado'}[accion]);
   } catch (e) { toast(e.message); }
+}
+async function editarTelefonoMiembro(id) {
+  const m = (S.miembros || []).find(x => x.id === id);
+  if (!m) return;
+  const telefono = prompt('Teléfono para WhatsApp y SMS (+569...; vacío para retirar):', m.telefono || '');
+  if (telefono === null) return;
+  try {
+    await api('/miembros/' + id + '/telefono', {method:'POST', body:JSON.stringify({telefono})});
+    await render(); toast(telefono.trim() ? 'Teléfono actualizado' : 'Teléfono retirado');
+  } catch(e) { toast(e.message); }
 }

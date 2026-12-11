@@ -14,17 +14,56 @@ from email.message import EmailMessage
 
 
 class CanalArchivo:
-    """Canal simulado. Agrega una línea JSON por mensaje al archivo de salida."""
+    """Canal simulado. Agrega una línea JSON por mensaje al archivo de salida.
+
+    El archivo guarda destinos (correo y teléfono) y textos, así que se rota (brecha B8 de
+    docs/cumplimiento_ley_21719.md): pasa a "<archivo>.<hora>" cuando supera max_bytes o cuando su primer aviso
+    tiene más de `dias` días, y los rotados se borran cuando tienen más de `dias` días o hay más de `conservar`.
+    Así ningún aviso queda más de 2 x `dias` días.
+    """
     _lock = threading.Lock()
 
-    def __init__(self, nombre, ruta):
+    def __init__(self, nombre, ruta, max_bytes=5 * 1024 * 1024, conservar=3, dias=15):
         self.nombre = nombre
         self.ruta = ruta
+        self.max_bytes, self.conservar, self.dias = max_bytes, conservar, dias
 
     def enviar(self, destino, texto, ts):
         linea = json.dumps({"canal": self.nombre, "destino": destino, "texto": texto, "ts": ts}, ensure_ascii=False)
-        with self._lock, open(self.ruta, "a", encoding="utf-8") as f:
-            f.write(linea + "\n")
+        with self._lock:
+            self._rotar(ts)
+            with open(self.ruta, "a", encoding="utf-8") as f:
+                f.write(linea + "\n")
+
+    def rotados(self):
+        """Archivos rotados con su hora de rotación, del más nuevo al más viejo."""
+        carpeta, base = os.path.split(os.path.abspath(self.ruta))
+        salida = []
+        for nombre in os.listdir(carpeta):
+            sufijo = nombre[len(base) + 1:]
+            if nombre.startswith(base + ".") and sufijo.isdigit():
+                salida.append((int(sufijo), os.path.join(carpeta, nombre)))
+        return sorted(salida, reverse=True)
+
+    def _rotar(self, ahora):
+        try:
+            tam = os.path.getsize(self.ruta)
+        except OSError:
+            tam = 0
+        if tam:
+            with open(self.ruta, encoding="utf-8") as f:
+                try:
+                    primero = json.loads(f.readline())["ts"]
+                except (ValueError, KeyError, TypeError):
+                    primero = ahora
+            if tam >= self.max_bytes or primero < ahora - self.dias * 86400:
+                hora = ahora
+                while os.path.exists(f"{self.ruta}.{hora}"):          # dos rotaciones en el mismo segundo
+                    hora += 1
+                os.replace(self.ruta, f"{self.ruta}.{hora}")
+        for i, (hora, ruta) in enumerate(self.rotados()):
+            if i >= self.conservar or hora < ahora - self.dias * 86400:
+                os.remove(ruta)
 
 
 class CanalSMTP:
@@ -113,7 +152,8 @@ def crear_canales(cfg):
             raise ValueError(f"NEVVERA_CANALES no reconoce {', '.join(desconocidos) or 'un valor vacío'}: "
                              "use simulado, real o una lista de correo, whatsapp y sms")
         return {n: REALES[n]() for n in nombres}
-    c = {"correo": CanalArchivo("correo", cfg.outbox), "whatsapp": CanalArchivo("whatsapp", cfg.outbox)}
+    opciones = dict(max_bytes=cfg.outbox_max_mb * 1024 * 1024, conservar=cfg.outbox_conservar, dias=cfg.outbox_dias)
+    c = {"correo": CanalArchivo("correo", cfg.outbox, **opciones), "whatsapp": CanalArchivo("whatsapp", cfg.outbox, **opciones)}
     if os.getenv("VONAGE_API_KEY"):
-        c["sms"] = CanalArchivo("sms", cfg.outbox)
+        c["sms"] = CanalArchivo("sms", cfg.outbox, **opciones)
     return c

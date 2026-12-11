@@ -70,7 +70,8 @@ def calcular():
 
 
 def texto(r):
-    fmt = lambda x: f"{x:.1f}".replace(".", ",")
+    def fmt(x):
+        return f"{x:.1f}".replace(".", ",")
     lineas = ["Estimación KLM del tiempo para confirmar una alerta (RNF-U-2, meta 90 s)",
               "ESTIMACIÓN POR MODELO, NO ES UNA PRUEBA CON USUARIOS.", "",
               f"Flujo de {r['toques']} toques: " + " > ".join(t for _, t, _, _ in FLUJO) + ".",

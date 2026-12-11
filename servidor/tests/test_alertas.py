@@ -1,5 +1,7 @@
 """Pruebas de las alertas: excursión, silencio, deriva, escalamiento, confirmación y canales."""
 import random
+import threading
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -17,7 +19,9 @@ def crear_excursion(env, equipo=3):
 
 
 def tick(env):
-    return env.c.post("/api/dev/tick", json={}).json()
+    r = env.c.post("/api/dev/tick", json={}).json()
+    env.esperar_avisos()
+    return r
 
 
 def test_excursion_alerta_recien_a_los_15min(env):
@@ -48,6 +52,24 @@ def test_sin_consentimiento_solo_llega_el_correo(env):
     assert {m["canal"] for m in env.outbox()} == {"correo"}
 
 
+def test_sms_requiere_su_propio_consentimiento_y_se_puede_retirar(tmp_path, monkeypatch):
+    monkeypatch.setenv("VONAGE_API_KEY", "simulado")
+    env = Entorno(tmp_path)
+    crear_excursion(env)
+    assert "whatsapp" in {m["canal"] for m in env.outbox()}
+    assert "sms" not in {m["canal"] for m in env.outbox()}
+
+    h = env.usuario()
+    assert env.c.post("/api/consentimiento", json={"sms": True}, headers=h).status_code == 200
+    crear_excursion(env, equipo=4)
+    assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
+
+    assert env.c.post("/api/consentimiento", json={"sms": False}, headers=h).status_code == 200
+    crear_excursion(env, equipo=1)
+    assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
+    env.cerrar()
+
+
 def test_una_sola_alerta_por_episodio(env):
     aid = crear_excursion(env)
     env.t = T0 + 40 * 60
@@ -66,19 +88,71 @@ def test_si_los_canales_fallan_la_alerta_igual_se_crea_y_se_registra(tmp_path):
         assert all(n.estado == "error" for n in db.scalars(select(Notificacion)))
         assert any("Falló el envío" in e.texto for e in db.scalars(select(Evento)))
     assert env.estado()["alertas_abiertas"][0]["tipo"] == "excursion"
+    env.cerrar()
 
 
-def test_silencio_de_un_nodo_alerta_a_los_5min_sin_duplicar(env):
+def test_silencio_de_un_nodo_alerta_a_los_4min_sin_duplicar(env):
     env.enviar(4, T0 - 600, T0, lambda ts: 1.8)
-    env.t = T0 + 4 * 60 + 59
+    env.t = T0 + 4 * 60 - 1
     assert tick(env)["alertas_nuevas"] == []
-    env.t = T0 + 5 * 60
+    env.t += 1
     nuevas = tick(env)["alertas_nuevas"]
     assert len(nuevas) == 1
     a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
-    assert a["tipo"] == "sin_datos" and "no reporta hace 5min" in a["mensaje"]
+    assert a["tipo"] == "sin_datos" and "no reporta hace 4min" in a["mensaje"]
+    estado = env.estado()["equipos"][3]
+    assert not estado["reportando"] and estado["lectura_vigente"]
     env.t = T0 + 20 * 60
     assert tick(env)["alertas_nuevas"] == []
+
+
+def test_vigilante_detecta_el_silencio_dentro_de_5min(tmp_path, monkeypatch):
+    """Ejecuta el vigilante de la app con un reloj simulado y el corte en la peor fase del ciclo."""
+    from nevvera import api, servicio
+    from nevvera.config import Config
+
+    terminado = threading.Event()
+    tick_real = servicio.tick
+
+    def esperar(segundos):
+        if env.t >= T0 + 6 * 60:
+            terminado.set()
+            return True
+        env.t += segundos
+        return False
+
+    def tick_con_demora(db, cfg, canales, ahora):
+        tick_real(db, cfg, canales, ahora)
+        env.t += 6  # tiempo simulado de trabajo en cada revisión
+
+    parada = SimpleNamespace(wait=esperar, set=terminado.set)
+    monkeypatch.setattr(api, "threading", SimpleNamespace(
+        Event=lambda: parada, RLock=threading.RLock, Thread=threading.Thread,
+    ))
+    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: env.t))
+    monkeypatch.setattr(servicio, "tick", tick_con_demora)
+    env = Entorno(tmp_path)
+    try:
+        env.enviar(4, T0, T0, lambda _: 1.8)
+        env.cfg.watchdog_segundos = Config().watchdog_segundos
+        env.t = T0 - 1  # el último contacto fue un segundo después del inicio del ciclo
+        with env.c:
+            assert terminado.wait(5), "El vigilante no terminó la simulación"
+            alertas = env.c.get("/api/alertas", headers=env.usuario()).json()
+        alerta, = [dato for dato in alertas if dato["tipo"] == "sin_datos"]
+        demora = alerta["creada"] - T0
+        assert demora <= 5 * 60
+        assert demora == 269
+        print(f"Silencio detectado en {demora}s con reloj simulado.")
+    finally:
+        env.app.state.engine.dispose()
+
+
+def test_silencio_se_configura_por_variable_de_entorno(monkeypatch):
+    from nevvera.config import Config
+
+    monkeypatch.setenv("NEVVERA_SILENCIO_MIN", "3")
+    assert Config.desde_entorno().silencio_min == 3
 
 
 def test_silencio_confirmado_no_vuelve_a_alertar(env):
@@ -238,3 +312,63 @@ def test_tolerancia_cero_alerta_con_la_primera_lectura_sobre_el_limite(env):
     env.t = T0 + 30
     r = env.enviar(3, T0 + 30, T0 + 30, lambda ts: 7.5)
     assert len(r["alertas_nuevas"]) == 1
+
+
+def test_avisos_en_segundo_plano_no_pierden_notificaciones_en_rafaga(env):
+    """Varias alertas disparadas seguidas sin esperar entre sí registran todas sus notificaciones y mantienen la bitácora íntegra."""
+    for equipo in (1, 3, 4):
+        env.enviar(equipo, T0 - 3600, T0 - 30, lambda ts: 3.2, esperar=False)
+    env.t = T0 + 16 * 60
+    creadas = []
+    for equipo in (1, 3, 4):
+        r = env.enviar(equipo, T0, T0 + 16 * 60, lambda ts: 7.5, esperar=False)
+        creadas += r["alertas_nuevas"]
+    assert len(creadas) == 3
+    env.esperar_avisos()
+    assert len(env.outbox()) == 6
+    with env.db() as db:
+        notis = db.scalars(select(Notificacion)).all()
+        assert len(notis) == 6 and {n.alerta_id for n in notis} == set(creadas)
+        assert all(n.estado == "ok" for n in notis)
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True
+
+
+def test_al_arrancar_reenvia_alertas_abiertas_sin_notificacion(tmp_path):
+    """Si el proceso cae tras guardar una alerta y antes de enviarla, al arrancar reenvía solo las pendientes."""
+    url, outbox = f"sqlite:///{tmp_path / 'reinicio.db'}", str(tmp_path / "outbox.jsonl")
+    env1 = Entorno(tmp_path, url=url, outbox=outbox)
+    ya_avisada = crear_excursion(env1, equipo=1)
+    antes = len(env1.outbox())
+    with env1.db() as db:
+        huerfana = Alerta(equipo_id=3, tipo="excursion", estado="abierta", creada=T0 + 960,
+                          mensaje="Vitrina de carnes lleva 16min sobre 5°C. Ahora marca 7,5°C.")
+        cerrada = Alerta(equipo_id=4, tipo="excursion", estado="resuelta", creada=T0 + 960,
+                         resuelta_ts=T0 + 1300, mensaje="Ya resuelta.")
+        db.add_all([huerfana, cerrada])
+        db.commit()
+        huerfana_id, cerrada_id = huerfana.id, cerrada.id
+    env1.cerrar()
+
+    env2 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env2.esperar_avisos()
+        nuevos = env2.outbox()[antes:]
+        assert len(nuevos) == 2 and all("Vitrina de carnes" in m["texto"] for m in nuevos)
+        with env2.db() as db:
+            por_alerta = {}
+            for n in db.scalars(select(Notificacion)):
+                por_alerta.setdefault(n.alerta_id, []).append(n.estado)
+            assert por_alerta[ya_avisada] == ["ok", "ok"]
+            assert por_alerta[huerfana_id] == ["ok", "ok"]
+            assert cerrada_id not in por_alerta
+        assert env2.c.get("/api/bitacora/verificar", headers=env2.usuario()).json()["integra"] is True
+    finally:
+        env2.cerrar()
+
+    # Un segundo reinicio no duplica el aviso porque ya tiene Notificacion registrada.
+    env3 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env3.esperar_avisos()
+        assert len(env3.outbox()) == antes + 2
+    finally:
+        env3.cerrar()

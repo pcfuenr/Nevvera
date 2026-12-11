@@ -3,6 +3,10 @@
 El reporte CSV termina con una línea "sha256,<código>" que es el SHA-256 de todas las líneas anteriores.
 Si alguien cambia una sola cifra del reporte, el código ya no coincide.
 
+Ojo: este verificador fuera de línea solo comprueba que el código corresponde al contenido. Quien altere el archivo
+puede recalcular el código. La verificación completa es la del servidor (POST /api/reporte/verificar), que además exige
+que el código sea el de un reporte que el servidor emitió.
+
 Uso: python -m nevvera.verificar_reporte nevvera_reporte.csv      (sale con código 0 si es íntegro, 1 si no)
 """
 import hashlib

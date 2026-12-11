@@ -3,6 +3,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 CARPETA = Path(__file__).resolve().parents[2] / "mediciones" / "usabilidad"
 
 
@@ -54,6 +56,26 @@ def test_resultado_trae_el_tiempo_que_midio_el_servidor(env):
     assert disparar_alerta.ultima_alerta(llamada)["t_conf_s"] == 42
 
 
+def test_no_carga_datos_simulados_en_un_servidor_sin_modo_demo():
+    rutas = []
+
+    def llamada(ruta, cuerpo, cabeceras):
+        rutas.append(ruta)
+        return {"demo": False}
+
+    with pytest.raises(ValueError, match="demostración"):
+        disparar_alerta.disparar(llamada, 1730127600)
+    assert rutas == ["/api/salud"]
+
+
+def test_resultado_ignora_alertas_ajenas_a_la_prueba():
+    filas = [{"id": 3, "tipo": "sin_datos", "equipo_id": 3},
+             {"id": 2, "tipo": "excursion", "equipo_id": 1},
+             {"id": 1, "tipo": "excursion", "equipo_id": 3, "t_conf_s": 42}]
+    assert disparar_alerta.ultima_alerta(lambda *args: filas)["t_conf_s"] == 42
+    assert disparar_alerta.ultima_alerta(lambda *args: filas[:2]) is None
+
+
 def escribir_csv(tmp_path, filas):
     ruta = tmp_path / "resultados.csv"
     ruta.write_text(",".join(analizar.COLUMNAS) + "\n" + "".join(f + "\n" for f in filas), encoding="utf-8")
@@ -85,6 +107,33 @@ def test_analizar_escribe_el_resumen_y_rechaza_planillas_incompletas(tmp_path, c
     (tmp_path / "mala.csv").write_text("participante,fecha\nP1,2026-12-10\n", encoding="utf-8")
     assert analizar.principal(["--csv", str(tmp_path / "mala.csv"), "--salida", salida]) == 1
     capsys.readouterr()
+
+
+@pytest.mark.parametrize("columna,valor", [
+    ("t_cronometro_s", "-1"), ("t_cronometro_s", "NaN"), ("t_cronometro_s", "-inf"),
+    ("t_conf_s_servidor", "inf"), ("ayuda", ""), ("ayuda", "pendiente"),
+    ("completo", ""), ("errores", "0.5"), ("errores", ""), ("participante", ""),
+])
+def test_el_resumen_no_certifica_resultados_invalidos(columna, valor):
+    fila = dict(zip(analizar.COLUMNAS, ["P1", "2026-12-10", "estudiante", "Android", "30", "25", "si", "no", "0", ""]))
+    fila[columna] = valor
+    with pytest.raises(ValueError):
+        analizar.resumir([fila])
+
+
+def test_tres_filas_de_la_misma_persona_no_son_tres_participantes(tmp_path):
+    filas = ["P1,2026-12-10,a,b,30,28,si,no,0,"] * 3
+    with pytest.raises(ValueError, match="único"):
+        analizar.resumir(analizar.leer(escribir_csv(tmp_path, filas)))
+
+
+def test_rechaza_filas_truncadas_y_acepta_csv_con_bom(tmp_path):
+    ruta = escribir_csv(tmp_path, ["P1,2026-12-10"])
+    with pytest.raises(ValueError, match="columnas"):
+        analizar.leer(ruta)
+    ruta = escribir_csv(tmp_path, ["P1,2026-12-10,a,b,30,28,si,no,0,"])
+    ruta.write_text(ruta.read_text(encoding="utf-8"), encoding="utf-8-sig")
+    assert analizar.resumir(analizar.leer(ruta))["participantes"] == 1
 
 
 def test_estimacion_klm_es_coherente_con_el_flujo_del_panel(tmp_path, capsys):

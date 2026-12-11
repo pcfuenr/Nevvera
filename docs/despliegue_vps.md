@@ -109,7 +109,7 @@ Los avisos siguen en modo simulado. Para mandar WhatsApp y correo reales hay que
 - Actualizar a una versión nueva: automático con cada push a `main` (sección 6). A mano: `git pull && nv up -d --build`. Las migraciones se aplican solas. Antes, un respaldo manual: `nv exec respaldo python3 /app/respaldo.py crear`.
 - Respaldos: un archivo diario en el volumen `respaldos`. Falta copiarlos fuera del VPS (A3, ver `docs/respaldos.md`).
 - Dueño que perdió el celular con el autenticador: después de confirmar en persona que es el dueño, `nv exec app python -m nevvera.recuperar listar` para ver su número de persona y `nv exec app python -m nevvera.recuperar dueno N`. Anula su verificación en dos pasos, cierra sus sesiones e imprime UNA vez una clave nueva (la anterior deja de servir). Queda registrado en la bitácora del local y al entrar debe activar otra vez la verificación.
-- Registros: `nv logs app`, y los accesos HTTPS en `/data/acceso.log` dentro del contenedor `proxy`, que se borran a los 30 días.
+- Registros: `nv logs app`, y los accesos HTTPS en `/data/acceso.log` dentro del contenedor `proxy`, que se borran a los 30 días. La aplicación no registra accesos ni IP, y los registros de cada contenedor se cortan en 3 archivos de 10 MB. Los cambios de `logging` en `docker-compose.yml` se aplican al recrear los contenedores (`nv up -d`).
 - El certificado se renueva solo. Let's Encrypt avisa al correo de `NEVVERA_CORREO_ACME` si algo falla.
 
 ## 6. Despliegue automático desde GitHub
@@ -133,6 +133,8 @@ rm ~/llave-ci ~/llave-ci.pub        # una vez copiada a GitHub, no se guarda en 
 En GitHub, el dueño del repositorio (solo él puede): *Settings → Secrets and variables → Actions → New repository secret*, con `VPS_SSH_KEY` (el contenido completo de la llave privada, incluidas las líneas BEGIN y END) y `VPS_KNOWN_HOSTS` (la línea que imprimió `ssh-keyscan`).
 
 Para revocar el acceso del CI: borrar su línea de `~/.ssh/authorized_keys` en la VM.
+
+Tiempos de despliegue y reversa (RNF-P-3): `mediciones/despliegue/`. Los del CI salen de `tiempos_ci.py`; la reversa se mide en la VM con `medir_reversa.sh`, que deja el panel 2 a 4 minutos sin responder. Comparte con `solo_despliegue.sh` el candado `~/despliegue.lock`; cada vez que cambie `solo_despliegue.sh` hay que volver a copiarlo a `~/bin`.
 
 ## Qué anotar para el informe (E4)
 

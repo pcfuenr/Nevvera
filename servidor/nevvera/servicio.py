@@ -8,9 +8,10 @@ import csv
 import io
 import json
 import secrets
+import threading
 import time
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -19,6 +20,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from . import deteccion
 from .modelos import (Alerta, Consentimiento, Equipo, Evento, Local, Lectura, MediaHoraria, Membresia, Nodo,
+                      ReporteEmitido,
                       Notificacion, SesionAcceso, SolicitudDerecho, Usuario)
 
 CAUSAS = ["Puerta mal cerrada", "Corte de luz", "Falla del compresor", "Mercadería recién cargada",
@@ -127,20 +129,21 @@ def _insert_ignorar(db, tabla):
 def ingerir(db, nodo, lecturas, ahora):
     """Guarda las lecturas nuevas. Una lectura repetida (mismo nodo y seq) se ignora. Devuelve (aceptadas, duplicadas)."""
     nodo.ultimo_contacto = ahora
-    por_seq = {l["seq"]: l for l in lecturas}
+    por_seq = {lectura["seq"]: lectura for lectura in lecturas}
     seqs = list(por_seq)
     existentes = set()
     for i in range(0, len(seqs), 500):
         existentes.update(db.scalars(select(Lectura.seq).where(Lectura.nodo_id == nodo.id,
                                                               Lectura.seq.in_(seqs[i:i + 500]))))
-    nuevas = [l for s, l in por_seq.items() if s not in existentes]
+    nuevas = [lectura for seq, lectura in por_seq.items() if seq not in existentes]
     if nuevas:
         db.execute(_insert_ignorar(db, Lectura.__table__),
-                   [{"nodo_id": nodo.id, "seq": l["seq"], "ts": l["ts"], "temp": l["temp_c"]} for l in nuevas])
+                   [{"nodo_id": nodo.id, "seq": lectura["seq"], "ts": lectura["ts"], "temp": lectura["temp_c"]}
+                    for lectura in nuevas])
         acum = defaultdict(lambda: [0.0, 0])
-        for l in nuevas:
-            a = acum[l["ts"] // 3600]
-            a[0] += l["temp_c"]
+        for lectura in nuevas:
+            a = acum[lectura["ts"] // 3600]
+            a[0] += lectura["temp_c"]
             a[1] += 1
         for hora, (suma, n) in acum.items():
             fila = db.get(MediaHoraria, (nodo.equipo_id, hora))
@@ -149,7 +152,7 @@ def ingerir(db, nodo, lecturas, ahora):
                 fila.n += n
             else:
                 db.add(MediaHoraria(equipo_id=nodo.equipo_id, hora=hora, suma=suma, n=n))
-        mx = max(l["ts"] for l in nuevas)
+        mx = max(lectura["ts"] for lectura in nuevas)
         if nodo.ultima_ts is None or mx > nodo.ultima_ts:
             nodo.ultima_ts = mx
     db.flush()
@@ -175,8 +178,8 @@ def _destinatarios(db, cfg, equipo, ts, escalamiento):
     return elegidos
 
 
-def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
-    """Envía por los canales activos (correo, WhatsApp, SMS) al mismo tiempo. WhatsApp y SMS solo si la persona dio su consentimiento."""
+def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
     prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
     texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
     if tipo == "persistencia":
@@ -188,11 +191,20 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     for u in destinatarios:
         if "correo" in canales and u.correo:
             envios.append((u.id, "correo", u.correo))
-        if u.consent_wa and u.telefono:
-            if "whatsapp" in canales:
+        if u.telefono:
+            if u.consent_wa and "whatsapp" in canales:
                 envios.append((u.id, "whatsapp", u.telefono))
-            if "sms" in canales:
+            if u.consent_sms and "sms" in canales:
                 envios.append((u.id, "sms", u.telefono))
+    return {"alerta_id": alerta.id, "local_id": equipo.local_id, "tipo": tipo, "ahora": ahora,
+            "texto": texto, "envios": envios}
+
+
+def despachar_aviso(canales, aviso):
+    """Envía por todos los canales activos en paralelo (hasta 2 intentos por canal), sin bloquear la base."""
+    envios = aviso["envios"]
+    texto = aviso["texto"]
+    ahora = aviso["ahora"]
 
     def enviar(e):
         _, canal, destino = e
@@ -205,12 +217,24 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
                 pass
         return "error", int((time.perf_counter() - t0) * 1000)
 
-    resultados = []
-    if envios:
-        with ThreadPoolExecutor(max_workers=len(envios)) as ex:
-            resultados = list(ex.map(enviar, envios))
+    if not envios:
+        return []
+    with ThreadPoolExecutor(max_workers=len(envios)) as ex:
+        return list(ex.map(enviar, envios))
+
+
+def _tipo_evento_aviso(tipo):
+    return {"persistencia": "Persistencia", "inicial": "Notificación"}.get(tipo, "Escalamiento")
+
+
+def registrar_resultados_aviso(db, aviso, resultados):
+    """Guarda cada intento en Notificacion y deja el resumen en la bitácora encadenada."""
+    envios = aviso["envios"]
+    alerta_id = aviso["alerta_id"]
+    tipo = aviso["tipo"]
+    ahora = aviso["ahora"]
     for (uid, canal, _), (estado, ms) in zip(envios, resultados):
-        db.add(Notificacion(alerta_id=alerta.id, usuario_id=uid, canal=canal, tipo=tipo, ts=ahora,
+        db.add(Notificacion(alerta_id=alerta_id, usuario_id=uid, canal=canal, tipo=tipo, ts=ahora,
                             estado=estado, latencia_ms=ms))
     ok = sorted({e[1] for e, r in zip(envios, resultados) if r[0] == "ok"})
     if not envios:
@@ -220,8 +244,100 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     else:
         nombres = {"whatsapp": "WhatsApp", "sms": "SMS", "correo": "correo"}
         resumen = "Enviada por " + " y ".join(nombres[c] for c in ok)
-    registrar(db, "Persistencia" if tipo == "persistencia" else "Notificación" if tipo == "inicial" else "Escalamiento", f"Alerta {alerta.id}. {resumen}",
-              "Sistema", ahora, equipo.local_id)
+    registrar(db, _tipo_evento_aviso(tipo), f"Alerta {alerta_id}. {resumen}", "Sistema", ahora, aviso["local_id"])
+
+
+class ColaAvisos:
+    """Envía avisos en hilos aparte para que la ingesta no espere a WhatsApp, SMS ni SMTP (T-P4)."""
+
+    def __init__(self, canales, escribir, workers=4):
+        self.canales, self.escribir, self._workers = canales, escribir, workers
+        self._lock = threading.RLock()
+        self._pool = None
+        self._pendientes = set()
+        self._detenido = False
+
+    def encolar(self, aviso):
+        with self._lock:
+            if self._detenido:
+                return
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="nevvera-avisos")
+            fut = self._pool.submit(self._ejecutar, aviso)
+            self._pendientes.add(fut)
+            fut.add_done_callback(self._finalizar)
+
+    def _finalizar(self, fut):
+        with self._lock:
+            self._pendientes.discard(fut)
+
+    def _ejecutar(self, aviso):
+        try:
+            resultados = despachar_aviso(self.canales, aviso)
+            with self.escribir() as db:
+                registrar_resultados_aviso(db, aviso, resultados)
+        except Exception as e:
+            print("aviso:", e)
+            try:
+                with self.escribir() as db:
+                    registrar(db, _tipo_evento_aviso(aviso["tipo"]),
+                              f"Alerta {aviso['alerta_id']}. Error al enviar aviso en segundo plano: {e}",
+                              "Sistema", aviso["ahora"], aviso["local_id"])
+            except Exception as e2:
+                print("aviso bitácora:", e2)
+
+    def esperar(self, timeout=10.0):
+        """Espera a que terminen todos los avisos encolados y queden guardados en la base."""
+        limite = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                pendientes = list(self._pendientes)
+            if not pendientes:
+                return True
+            restante = limite - time.monotonic()
+            if restante <= 0 or wait(pendientes, timeout=restante)[1]:
+                return False
+
+    def detener(self, timeout=10.0):
+        """Drena los avisos pendientes y cierra el pool de hilos."""
+        self.esperar(timeout=timeout)
+        with self._lock:
+            self._detenido = True
+            pool, self._pool = self._pool, None
+        if pool:
+            pool.shutdown(wait=True)
+
+
+def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Envía por los canales activos (correo, WhatsApp, SMS) al mismo tiempo. WhatsApp y SMS solo si la persona dio su consentimiento.
+
+    Si la sesión registra `avisos_pendientes` en `db.info`, el envío se difiere a segundo plano tras el commit (T-P4).
+    """
+    aviso = preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora)
+    pendientes = db.info.get("avisos_pendientes")
+    if pendientes is not None and aviso["envios"]:
+        pendientes.append(aviso)
+        return
+    resultados = despachar_aviso(canales, aviso)
+    registrar_resultados_aviso(db, aviso, resultados)
+
+
+def reenviar_pendientes(db, cfg, canales, ahora):
+    """Al arrancar, reenvía el aviso inicial de alertas abiertas que quedaron sin ninguna Notificacion (T-P4)."""
+    con_aviso = select(Notificacion.id).where(Notificacion.alerta_id == Alerta.id).exists()
+    huerfanas = db.scalars(
+        select(Alerta).where(Alerta.estado == "abierta", Alerta.recibida_ts.is_(None), ~con_aviso).order_by(Alerta.id)
+    ).all()
+    reenviadas = []
+    for a in huerfanas:
+        eq = db.get(Equipo, a.equipo_id)
+        if not eq or not vigilado(eq):
+            continue
+        if not preparar_aviso(db, cfg, canales, a, eq, "inicial", ahora)["envios"]:
+            continue
+        notificar(db, cfg, canales, a, eq, "inicial", ahora)
+        reenviadas.append(a.id)
+    return reenviadas
 
 
 # Alertas
@@ -246,9 +362,9 @@ def _crear_alerta(db, cfg, canales, equipo, tipo, mensaje, ahora):
 
 
 def reciente(cfg, ts, ahora):
-    """La lectura es de los últimos minutos de silencio. Acepta el adelanto de reloj que también acepta la API,
+    """La lectura está dentro del plazo de vigencia. Acepta el adelanto de reloj que también acepta la API,
     así un nodo con el reloj unos segundos adelantado sigue alertando (defecto D7)."""
-    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.silencio_min * 60
+    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.vigencia_lectura_min * 60
 
 
 def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
@@ -489,6 +605,10 @@ def _cerrar_alertas(db, equipo, motivo, ahora):
                   "Sistema", ahora, equipo.local_id)
 
 
+def tiene_alerta_abierta(db, equipo):
+    return db.scalars(select(Alerta.id).where(Alerta.equipo_id == equipo.id, Alerta.estado == "abierta")).first() is not None
+
+
 def pausar(db, equipo, usuario, ahora):
     """Deja de vigilar el equipo (RF-3). Sus lecturas se siguen guardando. Repetirlo no cambia nada."""
     if equipo.pausado_ts is not None:
@@ -514,6 +634,18 @@ def dar_de_baja(db, equipo, usuario, ahora):
         nodo.activo = False
     registrar(db, "Configuración", f"Equipo {equipo.id} eliminado: {equipo.nombre}", actor_usuario(usuario), ahora, equipo.local_id)
     _cerrar_alertas(db, equipo, "Equipo eliminado", ahora)
+
+
+def rotar_token_nodo(db, equipo, usuario, ahora):
+    """Invalida el token actual del nodo del equipo y genera uno nuevo que se entrega una sola vez (T-P3)."""
+    nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id, Nodo.activo.is_(True))).first()
+    if not nodo:
+        raise ValueError("El equipo no tiene un nodo activo")
+    token = secrets.token_urlsafe(32)
+    nodo.token_hash = sha(token)
+    registrar(db, "Configuración", f"Token del nodo rotado para el equipo {equipo.id}: {equipo.nombre}",
+              actor_usuario(usuario), ahora, equipo.local_id)
+    return token
 
 
 # Consultas para el panel
@@ -591,8 +723,8 @@ def estado_equipos(db, cfg, local_id, ahora):
                        "temp": ult[1] if ult else None, "ts": ult[0] if ult else None, "estado": estado,
                        "alerta_id": alerta.id if alerta else None, "accion_ts": alerta.accion_ts if alerta else None, "ultima_hace_s": hace,
                        "tipo": eq.tipo, "pausado": eq.pausado_ts is not None,
-                       "lectura_vigente": hace is not None and 0 <= hace < cfg.silencio_min * 60,
-                       "vigencia_s": cfg.silencio_min * 60,
+                       "lectura_vigente": hace is not None and 0 <= hace < cfg.vigencia_lectura_min * 60,
+                       "vigencia_s": cfg.vigencia_lectura_min * 60,
                        "reportando": contacto is not None and 0 <= contacto < cfg.silencio_min * 60,
                        "sobre_desde": sobre_desde, "pendiente_c_dia": pend_dia})
     return salida
@@ -615,18 +747,26 @@ def _iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
-def reporte_csv(db, cfg, local_id, ahora, horas=24):
-    """Reporte para fiscalización. La última línea es el SHA-256 de todo lo anterior."""
+MAX_DIAS_REPORTE = 366
+
+
+def reporte_csv(db, cfg, local_id, ahora, horas=24, desde=None, hasta=None):
+    """Reporte para fiscalización. La última línea es el SHA-256 de todo lo anterior.
+    Período: las últimas `horas` horas completas, o [desde, hasta) en segundos UTC si se indican."""
     filas = [["hora_utc", "equipo", "temperatura_media_C", "lecturas"]]
-    h1 = ahora // 3600
+    if desde is None:
+        h0, h1 = ahora // 3600 - horas, ahora // 3600
+        a0, a1 = ahora - horas * 3600, ahora + 1      # alertas hasta el momento de emitir, para no ocultar la última
+    else:
+        h0, h1, a0, a1 = desde // 3600, hasta // 3600, desde, hasta
     equipos = db.scalars(select(Equipo).where(Equipo.local_id == local_id).order_by(Equipo.id)).all()
     for eq in equipos:
         for m in db.scalars(select(MediaHoraria).where(MediaHoraria.equipo_id == eq.id,
-                                                      MediaHoraria.hora >= h1 - horas, MediaHoraria.hora < h1)
+                                                      MediaHoraria.hora >= h0, MediaHoraria.hora < h1)
                             .order_by(MediaHoraria.hora)):
             filas.append([_iso(m.hora * 3600), eq.nombre, f"{m.suma / m.n:.2f}", m.n])
     filas.append(["alerta", "equipo", "tipo", "creada_utc", "confirmada_utc", "t_conf_s", "causa", "acciones"])
-    for a in db.scalars(select(Alerta).where(Alerta.creada >= ahora - horas * 3600).order_by(Alerta.id)):
+    for a in db.scalars(select(Alerta).where(Alerta.creada >= a0, Alerta.creada < a1).order_by(Alerta.id)):
         eq = db.get(Equipo, a.equipo_id)
         if eq.local_id != local_id:
             continue
@@ -640,6 +780,25 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24):
     return cuerpo + "\nsha256," + sha(cuerpo) + "\n"
 
 
+def registrar_reporte(db, usuario, local_id, texto, ahora, horas=24, desde=None, hasta=None):
+    """Guarda el SHA-256 de un reporte ya generado, para que la verificación lo compare con lo emitido.
+    Va aparte de reporte_csv para que el CSV se arme sin tomar el candado de escritura.
+    Un reporte idéntico a uno ya emitido (mismo local y mismo hash) no se vuelve a registrar."""
+    codigo = texto.rstrip("\n").rsplit(",", 1)[1]
+    if desde is None:
+        desde, hasta = ahora - horas * 3600, ahora     # el período de las alertas; las temperaturas, en horas completas
+    previo = db.scalars(select(ReporteEmitido).where(ReporteEmitido.local_id == local_id,
+                                                     ReporteEmitido.hash == codigo)).first()
+    if previo:
+        return previo
+    r = ReporteEmitido(local_id=local_id, usuario_id=usuario.id, desde=desde, hasta=hasta, hash=codigo, ts=ahora)
+    db.add(r)
+    db.flush()
+    registrar(db, "Reporte", f"Reporte N.º {r.id} emitido ({_iso(desde)} a {_iso(hasta)} UTC), SHA-256 {codigo[:12]}…",
+              actor_usuario(usuario), ahora, local_id)
+    return r
+
+
 # Datos personales (Ley 21.719) y retención
 
 TIPOS_DERECHO = ["acceso", "rectificacion", "supresion", "oposicion"]
@@ -647,9 +806,13 @@ TIPOS_DERECHO = ["acceso", "rectificacion", "supresion", "oposicion"]
 
 def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
     """Cambia el consentimiento y deja el cambio en el historial y en la bitácora."""
-    usuario.consent_wa = otorgado
+    campos = {"whatsapp": ("consent_wa", "WhatsApp"), "sms": ("consent_sms", "SMS")}
+    if canal not in campos:
+        raise ValueError("Canal de consentimiento no válido")
+    atributo, nombre = campos[canal]
+    setattr(usuario, atributo, otorgado)
     db.add(Consentimiento(usuario_id=usuario.id, canal=canal, otorgado=otorgado, ts=ahora))
-    registrar(db, "Consentimiento", "Consentimiento de WhatsApp " + ("otorgado" if otorgado else "retirado"),
+    registrar(db, "Consentimiento", f"Consentimiento de {nombre} " + ("otorgado" if otorgado else "retirado"),
               actor_usuario(usuario), ahora, usuario.local_id)
 
 
@@ -702,7 +865,7 @@ def seudonimizar(db, cfg, usuario, local_id, ahora):
     porque demuestra cuándo se otorgó y retiró (E1 §5.3)."""
     usuario.nombre = f"Persona retirada N.º {usuario.id}"
     usuario.correo = usuario.telefono = None
-    usuario.consent_wa = False
+    usuario.consent_wa = usuario.consent_sms = False
     usuario.key_hash = sha(secrets.token_urlsafe(32))         # nadie conoce esta clave: la cuenta queda inutilizable
     usuario.totp_secret = usuario.totp_pending = usuario.totp_pending_ts = usuario.totp_ultimo = None
     usuario.seudonimizado_ts = ahora
@@ -711,7 +874,19 @@ def seudonimizar(db, cfg, usuario, local_id, ahora):
               "Sistema", ahora, local_id)
 
 
-def verificar_reporte(texto):
-    """Comprueba que un reporte CSV no fue alterado, ver nevvera/verificar_reporte.py."""
+def verificar_reporte(db, texto):
+    """Comprueba que un reporte CSV no fue alterado: el SHA-256 debe coincidir con el contenido (ver
+    nevvera/verificar_reporte.py) y además con un reporte que este servidor emitió. Si alguien cambia una cifra y
+    recalcula el hash, el contenido coincide pero el servidor nunca emitió ese código."""
     from .verificar_reporte import verificar
-    return verificar(texto)
+    r = verificar(texto)
+    if not r["integro"]:
+        return {**r, "emitido": False}
+    emitido = db.scalars(select(ReporteEmitido).where(ReporteEmitido.hash == r["esperado"])
+                         .order_by(ReporteEmitido.id)).first()
+    if not emitido:
+        return {**r, "integro": False, "emitido": False,
+                "motivo": "El código coincide con el contenido, pero este servidor no emitió ningún reporte con ese "
+                          "código: el archivo pudo ser alterado y el código recalculado"}
+    return {**r, "emitido": True, "reporte": {"n": emitido.id, "emitido_utc": _iso(emitido.ts),
+                                              "desde_utc": _iso(emitido.desde), "hasta_utc": _iso(emitido.hasta)}}
