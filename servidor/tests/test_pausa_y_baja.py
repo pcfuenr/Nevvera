@@ -62,9 +62,19 @@ def test_con_un_minuto_de_tolerancia_alerta_al_minuto_sobre_30_grados(env):
     assert avanzar(env, 300, 26) == []
     assert avanzar(env, 60, 35) == []              # dos lecturas: lleva 30 s sobre el límite
     assert len(avanzar(env, 30, 35)) == 1
-    assert len(avanzar(env, 300, 26)) == 0 and alertas(env) == [("excursion", "abierta")]
+    # Se resuelve con el mismo minuto bajo el límite, no con los 5 min de los equipos con más tolerancia.
+    assert len(avanzar(env, 60, 26)) == 0 and alertas(env) == [("excursion", "abierta")]   # 30 s bajo el límite
     avanzar(env, 30, 26)
     assert alertas(env) == [("excursion", "resuelta")]
+    textos = [e["texto"] for e in env.c.get("/api/bitacora", headers=env.usuario()).json()]
+    assert any("permaneció 1 min dentro del rango" in x for x in textos)
+
+
+@pytest.mark.parametrize("tolerancia, minutos", [(0, 1), (1, 1), (3, 3), (5, 5), (15, 5), (60, 5)])
+def test_la_recuperacion_dura_lo_mismo_que_la_tolerancia_hasta_5_min(env, tolerancia, minutos):
+    eq = Equipo(nombre="x", local_id=1, limite_c=5, tolerancia_min=tolerancia)
+    assert servicio.minutos_recuperacion(env.app.state.cfg, eq) == minutos
+
 
 
 def test_un_equipo_pausado_guarda_lecturas_pero_no_alerta(env):

@@ -20,7 +20,8 @@ class Config:
     silencio_min: int = 4            # tiempo sin contacto antes de alertar
     vigencia_lectura_min: int = 5    # edad máxima de la temperatura para considerarla reciente
     escalamiento_min: int = 10
-    recuperacion_min: int = 5          # tiempo continuo bajo el límite para resolver una excursión
+    recuperacion_min: int = 5          # máximo de tiempo continuo bajo el límite para resolver una excursión (el
+                                       # equipo usa su tolerancia si es menor, ver servicio.minutos_recuperacion)
     persistencia_min: int = 15         # aviso único si sigue alta después de registrar la acción
     base_horas: int = 72
     min_lecturas_hora: int = 20        # una hora con menos lecturas no cuenta para CUSUM
