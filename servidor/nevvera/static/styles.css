@@ -1,4 +1,4 @@
-﻿:root{--bg:#f5f7f9;--card:#fff;--line:#e2e8ed;--ink:#19313e;--mut:#627581;--brand:#0b7188;--teal:#0b7188;--teal-d:#085c70;--teal-l:#e8f3f5;--bar:#89bdca;--bad:#b63b35;--bad-bg:#fff0ee;--bad-line:#f1ccc8;--warn:#946015;--warn-bg:#fff5e4;--warn-line:#ecdbb8;--ok:#28744f;--ok-bg:#eaf5ef;--gray:#627581;--gray-bg:#edf1f4;--gray-line:#dce4e9;--r:14px}
+:root{--bg:#f5f7f9;--card:#fff;--line:#e2e8ed;--ink:#19313e;--mut:#627581;--brand:#0b7188;--teal:#0b7188;--teal-d:#085c70;--teal-l:#e8f3f5;--bar:#89bdca;--bad:#b63b35;--bad-bg:#fff0ee;--bad-line:#f1ccc8;--warn:#946015;--warn-bg:#fff5e4;--warn-line:#ecdbb8;--ok:#28744f;--ok-bg:#eaf5ef;--gray:#627581;--gray-bg:#edf1f4;--gray-line:#dce4e9;--r:14px}
 *{box-sizing:border-box}html,body{margin:0;height:100%}body{font-family:Inter,"Segoe UI",system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}button,input,select{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--teal);outline-offset:4px}button:disabled{cursor:not-allowed}[hidden]{display:none!important}
 .app{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}.workspace{display:flex;flex-direction:column;min-height:0;min-width:0;flex:1}.main{flex:1;overflow:auto;padding:20px;scrollbar-gutter:stable;min-width:0}.num{font-variant-numeric:tabular-nums}.mut{color:var(--mut);font-size:13px;line-height:1.6}.icon{width:20px;height:20px;flex:none;vertical-align:middle}h1,h2,h3,p{overflow-wrap:break-word}h1{font-size:27px;font-weight:650;line-height:1.25;letter-spacing:-.85px;margin:14px 0 8px}h2{line-height:1.4}.sub{color:var(--mut);font-size:14px;line-height:1.65}.pg{margin:28px 0}.pg h1{margin:0 0 8px}
 /* Identidad del local y acceso a la cuenta. */
@@ -52,3 +52,29 @@
 @media(max-width:599px){.attention-head{display:grid;grid-template-columns:34px minmax(0,1fr);padding:18px;gap:10px}.attention-head h2{font-size:20px}.attention-icon{width:34px;height:34px;border-radius:9px}.attention-count{grid-column:2;justify-self:start;margin-left:0}.attention .attention-row{padding:18px;flex-direction:column;align-items:stretch;gap:14px}.attention-action{align-self:stretch}}
 .qr{display:flex;justify-content:center;margin:12px 0}.qr svg{background:#fff;border-radius:8px}
 .card > .titulo:first-child{margin-top:0}
+/* Aviso de privacidad al primer inicio: centrado, sin navegación y legible sin exceso de scroll. */
+.privacidad{max-width:860px;margin:0 auto}
+.privacidad-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.privacidad-head .btn.sm{margin:0}
+.privacidad-card{padding:20px 24px;margin-bottom:0}
+.privacidad-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:6px}
+.privacidad-title h1{margin:0;font-size:22px}
+.privacidad-intro{margin:0 0 14px;color:var(--ink);font-size:14px;line-height:1.6}
+.privacidad-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.privacidad-grid .blk{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fafcfd}
+.privacidad-grid .blk + .blk{margin-top:0;padding-top:10px;border-top:1px solid var(--line)}
+.privacidad-grid .blk b,.privacidad-card > .blk b{margin-bottom:4px;font-size:13.5px;color:var(--ink)}
+.privacidad-grid .blk div,.privacidad-card > .blk div{font-size:13px;line-height:1.6;color:#4f6270}   /* 6,2:1 sobre el fondo del bloque */
+.privacidad-card > .blk{margin-top:0;padding-top:0;border-top:0}
+.privacidad-actions{margin-top:14px;display:flex;justify-content:flex-end}
+.privacidad-actions .btn{margin-top:0}
+@media(min-width:680px){.privacidad-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.privacidad-actions .btn{width:auto;min-width:240px}}
+.card>summary+p{margin-top:12px;margin-bottom:4px}
+.field-lbl{display:block;margin-top:14px}
+.inline-form{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap;margin-top:8px}
+.inline-form .campo{flex:1;min-width:200px;margin-top:0}
+.inline-form .btn.sm{margin:0;white-space:nowrap}
+.subsec{margin-top:20px;padding-top:18px;border-top:1px solid var(--line)}
+.subsec>.titulo:first-child{margin-top:0}
+/* Límite y tolerancia: misma etiqueta gris que el resto del formulario y campos de un ancho cómodo. */
+.rule-fields{gap:14px}.rule-fields label{flex:1 1 160px;color:var(--mut)}.rule-fields .campo{width:100%;padding:12px;border-radius:9px;margin-top:8px}

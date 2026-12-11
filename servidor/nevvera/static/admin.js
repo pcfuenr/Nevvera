@@ -34,12 +34,12 @@ async function personasHtml() {
   };
   return '<details class="card"><summary>Personas con acceso al local</summary>' + lista.map(fila).join('') +
     '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
-    '<h2 class="titulo">Dar acceso</h2><label class="mut" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
-    '<label class="mut" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
-    '<div id="mb-turno-c"><label class="mut" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
-    '<label class="mut" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
-    '<label class="mut" for="mb-telefono">Teléfono para WhatsApp y SMS (opcional)</label><input class="campo" id="mb-telefono" inputmode="tel" maxlength="32" placeholder="+56912345678">' +
-    '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></details>' +
+    '<div class="subsec"><h2 class="titulo">Dar acceso a otra persona</h2><label class="mut field-lbl" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
+    '<label class="mut field-lbl" for="mb-rol">Rol</label><select class="campo" id="mb-rol" onchange="document.getElementById(\'mb-turno-c\').hidden=this.value!==\'encargado\'"><option value="encargado">Encargado (confirma alertas)</option><option value="lectura">Lectura (solo mira)</option></select>' +
+    '<div id="mb-turno-c"><label class="mut field-lbl" for="mb-turno">Turno</label><select class="campo" id="mb-turno"><option value="1">Turno 1 (día)</option><option value="2">Turno 2 (noche)</option></select></div>' +
+    '<label class="mut field-lbl" for="mb-correo">Correo para los avisos (opcional)</label><input class="campo" id="mb-correo" type="email" maxlength="120">' +
+    '<label class="mut field-lbl" for="mb-telefono">Teléfono para WhatsApp y SMS (opcional)</label><input class="campo" id="mb-telefono" inputmode="tel" maxlength="32" placeholder="+56912345678">' +
+    '<button class="btn" onclick="agregarMiembro()">Crear acceso</button></div></details>' +
     '<details class="card"><summary>Solicitudes de datos (' + solicitudes.length + ' pendientes)</summary>' +
     (solicitudes.length ? solicitudes.map(solicitud).join('') : '<p class="mut">No hay solicitudes pendientes.</p>') + '</details>' +
     (S.nuevaClave ? '<section class="card"><h2 class="titulo">Clave de ' + esc(S.nuevaClave.nombre) + '</h2><p class="mut">Entrégala en persona. Solo se muestra una vez.</p><input class="campo" readonly aria-label="Clave de acceso nueva" value="' + esc(S.nuevaClave.clave) + '"><button class="btn sm sec" onclick="S.nuevaClave=null;render()">Ya la entregué</button></section>' : '');
@@ -118,28 +118,31 @@ function actualizarOperacion() {
   if (bloque && S.yo?.rol === 'dueno') bloque.innerHTML = datosOperacionHtml(S.estado?.operacion);
 }
 function administracionHtml(e) {
-  return '<details class="card"><summary>Administrar local y equipos</summary>' +
-    '<label for="nombre-local" class="mut">Nombre del local</label><input id="nombre-local" class="campo" maxlength="80" value="' + esc(e.local) + '"><button class="btn sm sec" onclick="guardarLocal()">Guardar nombre</button>' +
-    '<h2 class="titulo">Crear otro local</h2>' +
-    '<label for="nuevo-local-nombre" class="mut">Nombre del nuevo local</label><input id="nuevo-local-nombre" class="campo" maxlength="80" required><button class="btn sm" onclick="crearLocal()">Crear local</button>' +
-    '<h2 class="titulo">Agregar equipo y nodo</h2>' +
-    '<label for="nuevo-nombre" class="mut">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" required placeholder="Ej. Congelador de bodega">' +
-    '<label for="nuevo-tipo" class="mut">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select>' +
+  return '<details class="card"><summary>Nombre de este local</summary>' +
+    '<p class="mut">Cambia el nombre visible de este local en el panel y los reportes.</p>' +
+    '<label for="nombre-local" class="mut field-lbl">Nombre actual</label><div class="inline-form"><input id="nombre-local" class="campo" maxlength="80" value="' + esc(e.local) + '"><button class="btn sm" onclick="guardarLocal()">Guardar nombre</button></div></details>' +
+    '<details class="card"><summary>Agregar equipo y sensor</summary>' +
+    '<p class="mut">Se agregará a <b>' + esc(e.local) + '</b>. Al crearlo se generará la clave para configurar su sensor.</p>' +
+    '<label for="nuevo-nombre" class="mut field-lbl">Nombre del equipo</label><input id="nuevo-nombre" class="campo" maxlength="80" required placeholder="Ej. Congelador de bodega">' +
+    '<label for="nuevo-tipo" class="mut field-lbl">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select>' +
     '<div id="nueva-regla">' + camposRegla('nuevo','camara',5,15) + '</div>' +
-    '<button class="btn" onclick="crearEquipo()">Crear equipo y credencial del nodo</button></details>' +
-    (S.nuevoNodo ? '<section id="credencial-nodo" class="card"><h2 class="titulo">Configurar el nodo de ' + esc(S.nuevoNodo.nombre || ('equipo #' + S.nuevoNodo.id)) + '</h2><p class="mut">Copia esta credencial en TOKEN_NODO del firmware. Solo se entrega una vez; al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Credencial del nuevo nodo" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar credencial</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
+    '<button class="btn" onclick="crearEquipo()">Agregar equipo y generar clave del sensor</button></details>' +
+    '<details class="card"><summary>Crear otro local</summary>' +
+    '<p class="mut">Crea un local aparte, con sus propios equipos, personas y alertas. Usted queda como dueño.</p>' +
+    '<label for="nuevo-local-nombre" class="mut field-lbl">Nombre del nuevo local</label><div class="inline-form"><input id="nuevo-local-nombre" class="campo" maxlength="80" required placeholder="Ej. Carnicería Centro"><button class="btn sm sec" onclick="crearLocal()">Crear local</button></div></details>' +
+    (S.nuevoNodo ? '<section id="credencial-nodo" class="card"><h2 class="titulo">Configurar el sensor de ' + esc(S.nuevoNodo.nombre || ('equipo #' + S.nuevoNodo.id)) + '</h2><p class="mut">Copia esta clave en TOKEN_NODO del firmware del sensor. Solo se muestra una vez: al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Clave del sensor" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar clave</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
 }
-async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Credencial copiada');}catch(e){toast('Selecciona y copia la credencial desde el campo.');}}
+async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Clave copiada');}catch(e){toast('Selecciona y copia la clave desde el campo.');}}
 async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
 async function crearLocal(){if(!camposValidos('nuevo-local-nombre'))return;try{await api('/locales',{method:'POST',body:JSON.stringify({nombre:document.getElementById('nuevo-local-nombre').value})});S.yo=await api('/yo');await refrescar();render();toast('Local creado y seleccionado');}catch(e){toast(e.message);}}
-async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
+async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su sensor con la clave.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
 // Dueño y encargado pueden pausar y reanudar; rotar token, eliminar y cambiar la regla son solo del dueño.
 const botonPausa = q => q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
   : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>';
-const textoPausa = q => '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el nodo se desconecte.') + '</p>';
+const textoPausa = q => '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el sensor se desconecte.') + '</p>';
 function accionesEquipo(q) {
-  return ' ' + botonPausa(q) + ' <button class="btn sm sec" onclick="rotarTokenNodo(' + q.id + ')">Rotar token</button>' +
+  return ' ' + botonPausa(q) + ' <button class="btn sm sec" onclick="rotarTokenNodo(' + q.id + ')">Cambiar clave del sensor</button>' +
     ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' + textoPausa(q);
 }
 function pausaEncargado(e) {
@@ -149,12 +152,12 @@ function pausaEncargado(e) {
 async function rotarTokenNodo(id) {
   const q = eqDe(id);
   if (!q) { render(); toast('Ese equipo ya no está en el local'); return; }
-  if (!confirm('¿Rotar la credencial del nodo de ' + q.nombre + '? El token anterior dejará de funcionar de inmediato y deberás cargar el nuevo en el nodo.')) return;
+  if (!confirm('¿Cambiar la clave del sensor de ' + q.nombre + '? La clave anterior dejará de funcionar de inmediato y deberá cargar la nueva en el sensor.')) return;
   try {
     S.nuevoNodo = await api('/equipos/' + id + '/rotar-token', {method: 'POST'});
     await refrescar(); await render();
     document.getElementById('credencial-nodo')?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
-    toast('Token rotado. Copia la nueva credencial en el nodo.');
+    toast('Clave cambiada. Cargue la nueva en el sensor.');
   } catch (e) { toast(e.message); }
 }
 async function cambiarEquipo(id, accion) {
