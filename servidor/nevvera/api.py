@@ -4,15 +4,18 @@ import threading
 import time
 import secrets
 from datetime import datetime, timezone
+from time import perf_counter
 from typing import Literal
 from contextlib import asynccontextmanager, contextmanager
 import re
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import create_engine, event, select, or_, func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -26,6 +29,7 @@ from . import seguridad
 import pyotp
 import segno
 from .seed import sembrar
+from .operacion import MetricasIngesta
 
 ESTATICOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -149,6 +153,7 @@ def crear_app(cfg=None, reloj=time.time):
 
     escritura = threading.RLock()       # un solo escritor a la vez, el MVP corre con 1 proceso
     canales = crear_canales(cfg)
+    metricas_ingesta = MetricasIngesta()
     parar = threading.Event()
 
     @contextmanager
@@ -181,9 +186,30 @@ def crear_app(cfg=None, reloj=time.time):
         parar.set()
 
     app = FastAPI(title="Nevvera MVP", version="0.1", lifespan=vida)
+    async def medir_ingesta(request, call_next):
+        inicio = perf_counter()
+        codigo = 500
+        try:
+            response = await call_next(request)
+            codigo = response.status_code
+            return response
+        finally:
+            duracion_ms = (perf_counter() - inicio) * 1000
+            local_id = getattr(request.state, "local_ingesta", None)
+            if local_id is None and codigo in (400, 422):
+                # FastAPI puede rechazar el cuerpo antes de que la ruta identifique al nodo.
+                local_id = await run_in_threadpool(local_ingesta_invalida, request)
+            if local_id is not None:
+                metricas_ingesta.registrar(
+                    local_id, codigo, getattr(request.state, "lecturas_aceptadas", 0), duracion_ms,
+                )
+
     @app.middleware("http")
     async def no_cache_api(request, call_next):
-        response = await call_next(request)
+        if request.method == "POST" and request.url.path == "/api/lecturas":
+            response = await medir_ingesta(request, call_next)
+        else:
+            response = await call_next(request)
         if request.url.path.startswith('/api/'):
             response.headers['Cache-Control'] = 'no-store'
         return response
@@ -336,6 +362,15 @@ def crear_app(cfg=None, reloj=time.time):
             raise HTTPException(401, "Token de nodo inválido")
         return n
 
+    def local_ingesta_invalida(request):
+        try:
+            with Session(engine) as db:
+                nodo = nodo_de(db, request)
+                return db.scalar(select(Equipo.local_id).where(Equipo.id == nodo.equipo_id))
+        except (HTTPException, SQLAlchemyError):
+            # Sin un nodo identificado, no se puede atribuir el error a un local.
+            return None
+
     def equipo_de(db, usuario, equipo_id):
         e = db.get(Equipo, equipo_id)
         if not e or e.local_id != usuario.local_id:       # ningún rol ve otro local
@@ -363,14 +398,16 @@ def crear_app(cfg=None, reloj=time.time):
         ahora = int(app.state.reloj())
         with escribir() as db:
             nodo = nodo_de(db, request)
+            equipo = db.get(Equipo, nodo.equipo_id)
+            request.state.local_ingesta = equipo.local_id
             if any(lectura.ts > ahora + cfg.desfase_max_s for lectura in lote.lecturas):
                 raise HTTPException(422, "Hay lecturas con hora en el futuro")
             aceptadas, duplicadas = servicio.ingerir(db, nodo, [lectura.model_dump() for lectura in lote.lecturas], ahora)
-            equipo = db.get(Equipo, nodo.equipo_id)
             nuevas = servicio.evaluar(db, cfg, canales, equipo, ahora)
             ids = [a.id for a in nuevas]
             # La regla vigente va en la respuesta para que la alarma local de la placa siga lo que se cambie en el panel.
             regla = {"limite_c": equipo.limite_c, "tolerancia_min": equipo.tolerancia_min}
+        request.state.lecturas_aceptadas = aceptadas
         return {"aceptadas": aceptadas, "duplicadas": duplicadas, "alertas_nuevas": ids, "regla": regla}
 
     @app.get("/api/yo")
@@ -399,9 +436,12 @@ def crear_app(cfg=None, reloj=time.time):
                 eq = db.get(Equipo, a.equipo_id)
                 if eq.local_id == u.local_id:
                     abiertas.append(servicio.alerta_dict(a, eq, cfg, ahora))
-            return {"local": db.get(Local, u.local_id).nombre, "ahora": ahora, "equipos": equipos,
-                    "alertas_abiertas": abiertas,
-                    "nodos": {"total": len(equipos), "reportando": sum(1 for e in equipos if e["reportando"])}}
+            estado_local = {"local": db.get(Local, u.local_id).nombre, "ahora": ahora, "equipos": equipos,
+                            "alertas_abiertas": abiertas,
+                            "nodos": {"total": len(equipos), "reportando": sum(1 for e in equipos if e["reportando"])}}
+            if u.rol == "dueno":
+                estado_local["operacion"] = metricas_ingesta.resumen(u.local_id)
+            return estado_local
 
     @app.get("/api/equipos/{equipo_id}/serie")
     def serie(equipo_id: int, request: Request, horas: int = 24):

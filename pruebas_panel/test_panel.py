@@ -61,3 +61,20 @@ def test_solo_lectura_ve_la_alerta_pero_no_puede_confirmarla(url, pagina):
     expect(pagina.get_by_role("button", name="Confirmar recepción")).to_have_count(0)
     expect(pagina.get_by_role("button", name="Registrar acción correctiva")).to_have_count(0)
     assert alerta(url, pagina, id_)["recibida_ts"] is None
+
+
+def test_dueno_ve_las_metricas_de_ingesta_en_mi_local(url, pagina):
+    nodo = {"Authorization": "Bearer nodo-e2-demo"}
+    ahora = int(time.time())
+    cuerpo = {"lecturas": [{"seq": ahora // 30, "ts": ahora, "temp_c": -20}]}
+    assert post(url, "/api/lecturas", cuerpo, nodo)["aceptadas"] == 1
+
+    entrar(pagina, "Dueño")
+    pagina.get_by_role("button", name="Local", exact=True).click()
+    panel = pagina.get_by_role("region", name="Operación de ingesta")
+    expect(panel.get_by_text("Lecturas por segundo", exact=True)).to_be_visible()
+    expect(panel.get_by_text("Latencia media", exact=True)).to_be_visible()
+    contador = panel.locator(".row").filter(has_text="Lotes con error").locator("b")
+    expect(contador).to_have_text("0")
+    assert pagina.request.post("/api/lecturas", headers=nodo, data={"lecturas": []}).status == 422
+    expect(contador).to_have_text("1", timeout=10_000)
