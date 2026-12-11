@@ -23,6 +23,36 @@ def test_el_seed_deja_una_membresia_por_persona(env):
     assert all(v["activa"] for v in m.values())
 
 
+def test_el_dueno_crea_un_local_y_recibe_membresia_de_dueno(env):
+    token = env.c.post("/api/auth/sesion", json={"clave": "dueno-demo"}).json()["token"]
+    headers = {"x-api-key": token}
+
+    r = env.c.post("/api/locales", headers=headers, json={"nombre": "Panadería La Plaza"})
+
+    assert r.status_code == 201
+    assert r.json()["nombre"] == "Panadería La Plaza"
+    local_id = r.json()["id"]
+    yo = env.c.get("/api/yo", headers=headers).json()
+    assert yo["local"] == "Panadería La Plaza" and yo["local_id"] == local_id
+    assert {local["nombre"]: local["rol_texto"] for local in yo["locales"]} == {
+        "Carnicería El Roble, Concepción": "Dueño", "Panadería La Plaza": "Dueño"}
+    bitacora = env.c.get("/api/bitacora", headers=headers).json()
+    assert [evento["texto"] for evento in bitacora[:2]] == [
+        "Acceso otorgado a la persona N.º 1 (Dueño)", "Local creado"]
+    with env.db() as db:
+        membresia = db.scalars(select(Membresia).where(
+            Membresia.usuario_id == 1, Membresia.local_id == local_id)).one()
+        assert membresia.rol == "dueno" and membresia.activa
+        assert membresia.horario_desde is None and membresia.horario_hasta is None
+
+
+def test_solo_el_dueno_crea_locales_y_el_nombre_no_puede_estar_vacio(env):
+    assert env.c.post("/api/locales", headers=DUENO, json={"nombre": "  "}).status_code == 422
+    for quien in ("encargado1", "lectura"):
+        assert env.c.post("/api/locales", headers=env.usuario(quien),
+                          json={"nombre": "Local ajeno"}).status_code == 403
+
+
 def test_el_dueno_agrega_un_encargado_y_su_clave_funciona_una_vez_entregada(env):
     r = env.c.post("/api/miembros", headers=DUENO, json={"nombre": "Ana Pérez", "rol": "encargado",
                                                          "horario_desde": "22:00", "horario_hasta": "06:30"})
@@ -101,7 +131,7 @@ def test_quien_trabaja_en_dos_locales_elige_uno_y_cada_uno_tiene_su_rol(env):
     t1 = env.c.post("/api/auth/sesion", json={"clave": "encargado1-demo"}).json()["token"]
     yo = env.c.get("/api/yo", headers={"x-api-key": t1}).json()
     assert yo["local"] == "Carnicería El Roble, Concepción" and yo["rol"] == "encargado"
-    assert {l["nombre"] for l in yo["locales"]} == {"Carnicería El Roble, Concepción", "Pescadería La Caleta"}
+    assert {local["nombre"] for local in yo["locales"]} == {"Carnicería El Roble, Concepción", "Pescadería La Caleta"}
 
     t2 = env.c.post("/api/auth/sesion", json={"clave": "encargado1-demo", "local_id": otro}).json()["token"]
     h2 = {"x-api-key": t2}
@@ -159,6 +189,7 @@ def retencion(env):
 
 
 def test_a_los_30_dias_de_la_baja_la_persona_queda_seudonimizada_y_su_historial_intacto(env):
+    env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario("encargado1"))
     aid = crear_excursion(env)
     env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario("encargado1"),
                json={"causa": "Puerta mal cerrada", "acciones": ["Cerré la puerta"]})
@@ -171,7 +202,8 @@ def test_a_los_30_dias_de_la_baja_la_persona_queda_seudonimizada_y_su_historial_
     retencion(env)
     with env.db() as db:
         u = db.get(Usuario, 2)
-        assert (u.nombre, u.correo, u.telefono, u.consent_wa) == ("Persona retirada N.º 2", None, None, False)
+        assert (u.nombre, u.correo, u.telefono, u.consent_wa, u.consent_sms) == (
+            "Persona retirada N.º 2", None, None, False, False)
         assert u.seudonimizado_ts == env.t and u.key_hash != sha("encargado1-demo")
     bit = env.c.get("/api/bitacora", headers=DUENO, params={"limite": 500}).json()
     assert bit[0]["texto"] == "Persona N.º 2 seudonimizada a los 30 días de su baja"
@@ -198,3 +230,47 @@ def test_la_seudonimizacion_se_hace_una_sola_vez(env):
     retencion(env)
     bit = env.c.get("/api/bitacora", headers=DUENO, params={"limite": 500}).json()
     assert sum(e["tipo"] == "Datos personales" for e in bit) == 1
+
+
+def test_telefono_se_valida_guarda_y_queda_en_la_bitacora(env):
+    assert env.c.post("/api/perfil/telefono", headers=env.usuario(),
+                      json={"telefono": "123"}).status_code == 422
+
+    r = env.c.post("/api/perfil/telefono", headers=env.usuario(),
+                   json={"telefono": "9 1234 5678"})
+    assert r.status_code == 200 and r.json()["telefono"] == "+56912345678"
+
+    r = env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=DUENO,
+                   json={"telefono": "+56 9 8765 4321"})
+    assert r.status_code == 200 and r.json()["telefono"] == "+56987654321"
+
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono == "+56987654321"
+        assert db.get(Usuario, 2).consent_wa is True
+
+    bit = env.c.get("/api/bitacora", headers=DUENO).json()
+    assert bit[0]["tipo"] == "Datos personales"
+    assert "Teléfono" in bit[0]["texto"]
+
+
+def test_telefono_opcional_se_guarda_al_agregar_miembro(env):
+    r = env.c.post("/api/miembros", headers=DUENO,
+                   json={"nombre": "Ana Pérez", "rol": "lectura", "telefono": "+56911112222"})
+    assert r.status_code == 201
+    persona = miembros(env)["Ana Pérez"]
+    assert persona["telefono"] == "+56911112222"
+
+
+def test_solo_el_dueno_edita_el_telefono_de_otro_miembro(env):
+    assert env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=env.usuario("encargado1"),
+                      json={"telefono": "+56911112222"}).status_code == 403
+    assert env.c.post("/api/perfil/telefono", headers=env.usuario("encargado1"),
+                      json={"telefono": "+56911112222"}).status_code == 200
+
+
+def test_no_se_carga_telefono_a_quien_ya_no_tiene_acceso(env):
+    assert env.c.post(f"/api/miembros/{JAVIERA}/revocar", headers=DUENO).status_code == 200
+    r = env.c.post(f"/api/miembros/{JAVIERA}/telefono", headers=DUENO, json={"telefono": "+56911112222"})
+    assert r.status_code == 409
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono != "+56911112222"

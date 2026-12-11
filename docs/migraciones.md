@@ -14,7 +14,11 @@ Cierra el pendiente A7. Antes, `migrar()` solo agregaba columnas que admiten nul
 | `0002_membresia` | Crea `membresia` (usuario, local, rol, turno, activa, desde, hasta). Copia el rol y el turno de cada usuario a una membresía activa en su local y después borra `local_id`, `rol` y `turno` de `usuario`. Agrega `local_id` a `sesion_acceso`. |
 | `0003_seudonimizacion` | Agrega `usuario.seudonimizado_ts`, la hora en que se quitaron los datos de una persona dada de baja. |
 | `0006_pausa_y_baja_de_equipos` | Agrega a `equipo` las columnas `pausado_ts`, `vigilar_desde` y `baja_ts`, todas opcionales, para pausar y eliminar equipos sin perder su historia. |
-| `0007_horario_por_persona` | Cambia el turno 1 o 2 de cada membresía por un horario propio (`horario_desde` y `horario_hasta`, en minutos desde la medianoche): turno 1 pasa a 08:00 a 20:00 y turno 2 a 20:00 a 08:00, las franjas fijas que usaba `config.py`. Borra `turno`. La bajada vuelve a turno 1 si el horario incluye el mediodía y a 2 si no. |
+| `0007_totp_aes256` | No cambia el esquema: vuelve a cifrar `usuario.totp_secret` y `totp_pending` de Fernet (AES-128) a AES-256-GCM. Necesita el archivo de clave (`NEVVERA_SECRET_KEY_FILE`); si hay secretos y no lo encuentra, falla sin cambiar nada. La bajada los deja otra vez en Fernet. |
+| `0008_aviso_privacidad` | Agrega a `usuario` las columnas `privacidad_aceptada_ts` y `privacidad_version`, opcionales: quien no ha aceptado el aviso vigente lo ve al entrar y no puede usar el resto de la API. |
+| `0009_consentimiento_sms` | Agrega `usuario.consent_sms`, inicialmente desactivado para cuentas existentes; el historial queda en `consentimiento` con `canal = 'sms'`. |
+| `0010_reportes_emitidos` | Crea `reporte_emitido`: el SHA-256, el período y quién emitió cada reporte CSV, para que la verificación lo compare con lo emitido. |
+| `0011_horario_por_persona` | Cambia el turno 1 o 2 de cada membresía por un horario propio (`horario_desde` y `horario_hasta`, en minutos desde la medianoche): turno 1 pasa a 08:00 a 20:00 y turno 2 a 20:00 a 08:00, las franjas fijas que usaba `config.py`. Borra `turno`. La bajada vuelve a turno 1 si el horario incluye el mediodía y a 2 si no. |
 
 ## Qué casos están probados
 

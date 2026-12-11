@@ -41,14 +41,26 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0007"
+    assert revision(motor) == "0011"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0007" and diferencias(motor) == []
+    assert revision(motor) == "0011" and diferencias(motor) == []
+
+
+def test_la_0009_agrega_sms_desactivado_sin_cambiar_el_consentimiento_existente(motor):
+    base_0001_con_un_local(motor)
+    migrar(motor, "0008")
+    with motor.begin() as c:
+        c.execute(text("INSERT INTO usuario (id, nombre, consent_wa, key_hash) VALUES "
+                       "(3, 'Persona existente', true, :k)"), {"k": sha("clave-existente")})
+    migrar(motor)
+    with motor.connect() as c:
+        assert c.execute(text("SELECT consent_wa, consent_sms FROM usuario WHERE id = 3")).one() == (True, False)
+    assert revision(motor) == "0011" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
@@ -112,9 +124,9 @@ def test_bajar_a_0001_y_volver_a_subir_conserva_a_las_personas(motor):
     assert diferencias(motor) == []
 
 
-def test_la_0007_pasa_cada_turno_a_un_horario_y_la_bajada_lo_devuelve(motor):
+def test_la_0011_pasa_cada_turno_a_un_horario_y_la_bajada_lo_devuelve(motor):
     base_0001_con_un_local(motor)
-    migrar(motor, "0006")
+    migrar(motor, "0010")
     with motor.begin() as c:
         c.execute(text("INSERT INTO usuario (id, nombre, consent_wa, key_hash) VALUES (3, 'Turno día', false, :k)"),
                   {"k": sha("clave-dia")})
@@ -129,7 +141,60 @@ def test_la_0007_pasa_cada_turno_a_un_horario_y_la_bajada_lo_devuelve(motor):
     with motor.begin() as c:
         cfg.attributes["connection"] = c
         c.execute(text("UPDATE membresia SET horario_desde = 600, horario_hasta = 900 WHERE usuario_id = 2"))
-        command.downgrade(cfg, "0006")
+        command.downgrade(cfg, "0010")
     with motor.connect() as c:
         filas = c.execute(text("SELECT usuario_id, turno FROM membresia ORDER BY usuario_id")).all()
     assert [tuple(f) for f in filas] == [(1, None), (2, 1), (3, 1)]       # 10:00 a 15:00 incluye el mediodía
+
+
+def base_0006_con_totp_fernet(engine, clave):
+    """Una base en 0006 con un dueño que tiene el secreto TOTP y uno pendiente cifrados con Fernet (AES-128)."""
+    from cryptography.fernet import Fernet
+    migrar(engine, "0006")
+    f = Fernet(clave)
+    with engine.begin() as c:
+        c.execute(text("INSERT INTO usuario (id, nombre, consent_wa, key_hash, totp_secret, totp_pending) VALUES "
+                       "(1, 'Dueña', false, :k1, :s, :p), (2, 'Sin TOTP', false, :k2, NULL, NULL)"),
+                  {"k1": sha("clave-duena"), "k2": sha("clave-otra"), "s": f.encrypt(b"JBSWY3DPEHPK3PXP").decode(),
+                   "p": f.encrypt(b"KRSXG5CTMVRXEZLU").decode()})
+
+
+def secretos(engine):
+    with engine.connect() as c:
+        return c.execute(text("SELECT totp_secret, totp_pending FROM usuario WHERE id = 1")).one()
+
+
+def test_la_0007_vuelve_a_cifrar_los_secretos_totp_con_aes_256(motor, tmp_path):
+    from cryptography.fernet import Fernet
+    from nevvera import seguridad
+    ruta = tmp_path / "nevvera.key"
+    ruta.write_bytes(Fernet.generate_key())
+    base_0006_con_totp_fernet(motor, ruta.read_bytes())
+    migrar(motor, secret_key_file=str(ruta))
+    cfg = Config(secret_key_file=str(ruta))
+    secreto, pendiente = secretos(motor)
+    assert secreto.startswith("v2.") and pendiente.startswith("v2.")
+    assert seguridad.descifrar(cfg, secreto) == "JBSWY3DPEHPK3PXP" and seguridad.descifrar(cfg, pendiente) == "KRSXG5CTMVRXEZLU"
+    # Bajar a 0006 deja los secretos como Fernet otra vez y volver a subir los recupera
+    with motor.begin() as conexion:
+        alembic_cfg = config_alembic()
+        alembic_cfg.attributes.update(connection=conexion, secret_key_file=str(ruta))
+        command.downgrade(alembic_cfg, "0006")
+    secreto, _ = secretos(motor)
+    assert not secreto.startswith("v2.") and Fernet(ruta.read_bytes()).decrypt(secreto.encode()) == b"JBSWY3DPEHPK3PXP"
+    migrar(motor, secret_key_file=str(ruta))
+    assert seguridad.descifrar(cfg, secretos(motor)[0]) == "JBSWY3DPEHPK3PXP"
+
+
+def test_la_0007_no_cambia_nada_si_falta_la_clave(motor, tmp_path):
+    from cryptography.fernet import Fernet
+    base_0006_con_totp_fernet(motor, Fernet.generate_key())
+    antes = secretos(motor)
+    with pytest.raises(RuntimeError, match="archivo de clave"):
+        migrar(motor, secret_key_file=str(tmp_path / "no-existe.key"))
+    assert revision(motor) == "0006" and secretos(motor) == antes
+
+
+def test_la_0007_sin_secretos_no_necesita_la_clave(motor, tmp_path):
+    migrar(motor, secret_key_file=str(tmp_path / "no-existe.key"))
+    assert revision(motor) == "0011" and not (tmp_path / "no-existe.key").exists()

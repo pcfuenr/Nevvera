@@ -1,4 +1,5 @@
 """Derechos de los titulares y consentimiento (Ley 21.719), verificador de reportes y retención de 12 meses."""
+import hashlib
 import os
 import subprocess
 import sys
@@ -6,7 +7,7 @@ import sys
 from sqlalchemy import select
 
 from nevvera import servicio
-from nevvera.modelos import (Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, SesionAcceso,
+from nevvera.modelos import (Alerta, Consentimiento, Evento, Lectura, Local, MediaHoraria, Membresia, ReporteEmitido, SesionAcceso,
                              SolicitudDerecho, Usuario)
 from tests.conftest import T0
 
@@ -111,6 +112,7 @@ def test_supresion_revoca_solo_la_membresia_del_local_y_cierra_solicitud(env):
 
 
 def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
+    env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario())
     solicitud = env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario()).json()
     env.t += 20 * 86400
     dueno = env.usuario("dueno")
@@ -124,10 +126,10 @@ def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
     r = env.c.post(f"/api/derechos/{solicitud['solicitud']}/resolver", headers=dueno, json={})
     assert r.status_code == 200
     with env.db() as db:
-        assert db.get(Usuario, 2).consent_wa is False
+        assert db.get(Usuario, 2).consent_wa is False and db.get(Usuario, 2).consent_sms is False
         historial = db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2)
                                .order_by(Consentimiento.id)).all()
-        assert historial[-1].canal == "whatsapp" and historial[-1].otorgado is False
+        assert [(c.canal, c.otorgado) for c in historial[-2:]] == [("whatsapp", False), ("sms", False)]
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
@@ -187,6 +189,25 @@ def test_cada_cambio_de_consentimiento_queda_en_el_historial(env):
     assert [f.otorgado for f in filas] == [True, False, True] and filas[2].ts - filas[1].ts == 60
 
 
+def test_consentimiento_sms_es_independiente_y_deja_historial_por_canal(env):
+    h = env.usuario()
+    assert env.c.get("/api/yo", headers=h).json()["sms"] is False
+    assert env.c.post("/api/consentimiento", json={}, headers=h).status_code == 422
+    activado = env.c.post("/api/consentimiento", json={"sms": True}, headers=h)
+    assert activado.status_code == 200 and activado.json() == {"whatsapp": True, "sms": True}
+    assert env.c.get("/api/yo", headers=h).json()["whatsapp"] is True
+    env.t += 60
+    retirado = env.c.post("/api/consentimiento", json={"sms": False}, headers=h)
+    assert retirado.status_code == 200 and retirado.json()["sms"] is False
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        historial = db.scalars(select(Consentimiento).where(
+            Consentimiento.usuario_id == 2, Consentimiento.canal == "sms"
+        ).order_by(Consentimiento.id)).all()
+        assert persona.consent_wa is True and persona.consent_sms is False
+        assert [(c.otorgado, c.ts) for c in historial] == [(True, env.t - 60), (False, env.t)]
+
+
 # Verificador de reportes
 
 def reporte(env):
@@ -201,6 +222,72 @@ def test_el_verificador_por_api_distingue_un_reporte_alterado(env):
     assert env.c.post("/api/reporte/verificar", json={"texto": csv.replace("3.20", "9.90")}).json()["integro"] is False
     r = env.c.post("/api/reporte/verificar", json={"texto": "hora,equipo\n"}).json()
     assert r["integro"] is False and "sha256" in r["motivo"]
+
+
+def recalcular(csv, de, a):
+    """Lo que haría alguien que altera el reporte: cambia una cifra y vuelve a calcular el SHA-256."""
+    cuerpo = csv.rstrip("\n").rsplit("\n", 1)[0].replace(de, a)
+    return cuerpo + "\nsha256," + hashlib.sha256(cuerpo.encode()).hexdigest() + "\n"
+
+
+def test_un_reporte_alterado_con_el_hash_recalculado_no_pasa(env):
+    csv = reporte(env)
+    falso = recalcular(csv, "3.20", "4.10")
+    r = env.c.post("/api/reporte/verificar", json={"texto": falso}).json()
+    assert r["esperado"] == r["calculado"]                       # el código sí calza con el contenido...
+    assert r["integro"] is False and r["emitido"] is False       # ...pero el servidor nunca emitió ese reporte
+    assert "no emitió" in r["motivo"]
+    bueno = env.c.post("/api/reporte/verificar", json={"texto": csv}).json()
+    assert bueno["integro"] is True and bueno["emitido"] is True and bueno["reporte"]["n"] == 1
+
+
+def test_cada_reporte_emitido_queda_guardado_y_en_la_bitacora_sin_duplicar(env):
+    csv = reporte(env)
+    assert env.c.get("/api/reporte.csv", headers=env.usuario()).text == csv      # el mismo reporte otra vez
+    with env.db() as db:
+        emitidos = db.scalars(select(ReporteEmitido)).all()
+        assert len(emitidos) == 1 and emitidos[0].hash == csv.rstrip("\n").rsplit(",", 1)[1]
+        assert (emitidos[0].desde, emitidos[0].hasta) == (T0 - 24 * 3600, T0)
+    bit = env.c.get("/api/bitacora", headers=env.usuario("dueno")).json()
+    assert sum(e["tipo"] == "Reporte" for e in bit) == 1
+    assert bit[0]["tipo"] == "Reporte" and "Reporte N.º 1 emitido" in bit[0]["texto"]
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario("dueno")).json()["integra"]
+
+
+def test_reporte_por_fechas_de_mas_de_7_dias(env):
+    env.enviar(3, T0 - 20 * 86400, T0 - 20 * 86400 + 3600, lambda ts: 3.2)    # lecturas de hace 20 días
+    env.enviar(3, T0 - 7200, T0 - 1, lambda ts: 3.2)
+    env.t = T0                                                                # T0 = 2024-10-28 15:00 UTC
+    h = env.usuario()
+    semana = env.c.get("/api/reporte.csv", headers=h, params={"horas": 168}).text
+    mes = env.c.get("/api/reporte.csv", headers=h, params={"desde": "2024-10-01", "hasta": "2024-10-28"})
+    assert mes.status_code == 200 and mes.headers["X-Reporte"]
+    assert "2024-10-08" in mes.text and "2024-10-08" not in semana
+    assert "2024-10-28 14:00" in mes.text and "2024-10-28 15:00" not in mes.text   # solo horas completas
+    largo = env.c.get("/api/reporte.csv", headers=h, params={"horas": 30 * 24}).text
+    assert "2024-10-08" in largo
+
+
+def test_el_periodo_registrado_cubre_la_alerta_de_la_hora_en_curso(env):
+    """Una alerta de hace minutos sale en el reporte y queda dentro del período guardado."""
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)                          # excursión de hace minutos
+    env.t = T0 + 600
+    csv = env.c.get("/api/reporte.csv", headers=env.usuario()).text
+    assert "excursion" in csv.split("\nalerta,", 1)[1]
+    with env.db() as db:
+        alerta = db.scalars(select(Alerta)).first()
+        emitido = db.scalars(select(ReporteEmitido)).one()
+        assert emitido.desde <= alerta.creada <= emitido.hasta == T0 + 600
+
+
+def test_reporte_por_fechas_rechaza_periodos_invalidos(env):
+    h = env.usuario()
+    for params in ({"desde": "2024-10-10"}, {"desde": "2024-10-10", "hasta": "ayer"},
+                   {"desde": "2024-10-10", "hasta": "2024-10-01"}, {"desde": "2023-01-01", "hasta": "2024-10-01"},
+                   {"desde": "2024-11-01", "hasta": "2024-11-02"}):
+        assert env.c.get("/api/reporte.csv", headers=h, params=params).status_code == 422, params
+    assert env.c.get("/api/reporte.csv", headers=env.usuario("lectura"), params={"desde": "2024-10-01",
+                                                                                 "hasta": "2024-10-02"}).status_code == 403
 
 
 def test_el_verificador_de_linea_de_comandos_usa_el_codigo_de_salida(env, tmp_path):
@@ -225,8 +312,57 @@ def test_la_retencion_borra_lecturas_de_mas_de_12_meses_y_deja_la_media_horaria(
         db.flush()
         assert servicio.retencion(db, env.cfg, T0) == 1
     with env.db() as db:
-        assert [l.seq for l in db.scalars(select(Lectura))] == [2]
+        assert [lectura.seq for lectura in db.scalars(select(Lectura))] == [2]
         assert db.get(MediaHoraria, (1, vieja // 3600)) is not None
         assert db.get(SesionAcceso, "x" * 64) is None
         assert any("Retención" in e.texto for e in db.scalars(select(Evento)))
     assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"]
+
+
+def test_el_aviso_de_privacidad_se_pide_una_vez_y_se_guarda(env):
+    h = env.usuario()
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is True and yo["privacidad_vigente"] == "1.0"
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert r.json()["aceptada"] is True
+
+    yo = env.c.get("/api/yo", headers=h).json()
+    assert yo["privacidad_requerida"] is False
+    assert yo["privacidad_version"] == "1.0"
+
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert persona.privacidad_aceptada_ts == env.t
+        assert persona.privacidad_version == "1.0"
+    bit = env.c.get("/api/bitacora", headers=h).json()
+    assert bit[0]["texto"] == "Aviso de privacidad versión 1.0 aceptado"
+
+
+def test_el_aviso_de_privacidad_requiere_version_actual(env):
+    env.cfg.dev = False
+    h = env.usuario()
+    assert env.c.post("/api/privacidad/aceptar", headers=h,
+                      json={"version": "2.0"}).status_code == 422
+
+    env.c.post("/api/privacidad/aceptar", headers=h,
+               json={"version": "1.0"})
+    with env.db() as db:
+        db.get(Usuario, 2).privacidad_version = "0.9"
+        db.commit()
+    assert env.c.get("/api/yo", headers=h).json()["privacidad_requerida"] is True
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+
+
+def test_sin_aceptar_privacidad_no_se_pueden_usar_apis(env):
+    env.cfg.dev = False
+    h = env.usuario()
+    assert env.c.get("/api/estado", headers=h).status_code == 403
+    assert env.c.get("/api/miembros", headers=h).status_code == 403
+
+    r = env.c.post("/api/privacidad/aceptar", headers=h,
+                   json={"version": "1.0"})
+    assert r.status_code == 200
+    assert env.c.get("/api/estado", headers=h).status_code == 200

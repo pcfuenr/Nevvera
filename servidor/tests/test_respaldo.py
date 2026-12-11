@@ -3,7 +3,6 @@ rotación, y restauración completa con la bitácora íntegra en SQLite y, si ha
 import io
 import os
 import shutil
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -185,3 +184,87 @@ def test_respaldar_y_restaurar_postgresql_con_la_bitacora_integra(tmp_path):
     respaldo.restaurar(archivo, CLAVE, PG)
     restaurado = resumen(PG)
     assert restaurado == original and restaurado[1]["integra"]
+
+
+# Copia fuera del servidor (Azure Blob Storage con token SAS)
+
+class Azure:
+    """Imita un contenedor de Azure Blob Storage: guarda lo que llega por PUT y responde con los códigos dados."""
+    def __init__(self, codigos=()):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        self.recibidos, self.codigos = [], list(codigos)
+        azure = self
+
+        class Manejador(BaseHTTPRequestHandler):
+            def do_PUT(self):
+                cuerpo = self.rfile.read(int(self.headers["Content-Length"]))
+                azure.recibidos.append((self.path, {k.lower(): v for k, v in self.headers.items()}, cuerpo))
+                codigo = azure.codigos.pop(0) if azure.codigos else 201
+                self.send_response(codigo)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = HTTPServer(("127.0.0.1", 0), Manejador)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/respaldos?sv=2023&sp=cw&sig=SECRETO"
+
+    def cerrar(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+@pytest.fixture
+def azure():
+    a = Azure()
+    yield a
+    a.cerrar()
+
+
+def test_subir_manda_el_respaldo_como_blob_con_su_md5(tmp_path, azure):
+    import base64
+    import hashlib
+    archivo = tmp_path / "nevvera-20261210T030000Z.enc"
+    archivo.write_bytes(os.urandom(respaldo.BLOQUE + 10))
+    destino = respaldo.subir(archivo, azure.url)
+    ruta, cabeceras, cuerpo = azure.recibidos[0]
+    assert ruta == "/respaldos/nevvera-20261210T030000Z.enc?sv=2023&sp=cw&sig=SECRETO"
+    assert cuerpo == archivo.read_bytes() and cabeceras["x-ms-blob-type"] == "BlockBlob"
+    assert cabeceras["content-md5"] == base64.b64encode(hashlib.md5(cuerpo).digest()).decode()
+    assert destino.endswith("/respaldos/nevvera-20261210T030000Z.enc") and "SECRETO" not in destino
+
+
+def test_subir_reintenta_un_error_del_servidor_pero_no_uno_de_permiso(tmp_path):
+    archivo = tmp_path / "nevvera-x.enc"
+    archivo.write_bytes(b"cifrado")
+    a = Azure([503, 201])
+    try:
+        respaldo.subir(archivo, a.url, espera_s=0)
+        assert len(a.recibidos) == 2
+    finally:
+        a.cerrar()
+    a = Azure([403, 201])
+    try:
+        with pytest.raises(RuntimeError) as e:
+            respaldo.subir(archivo, a.url, espera_s=0)
+        assert len(a.recibidos) == 1 and "HTTP 403" in str(e.value) and "SECRETO" not in str(e.value)
+    finally:
+        a.cerrar()
+
+
+def test_crear_con_subir_deja_la_copia_afuera_y_no_muestra_el_token(tmp_path, azure, capsys):
+    base = f"sqlite:///{tmp_path}/b.db"
+    create_engine(base).dispose()
+    with create_engine(base).begin() as c:
+        c.execute(text("CREATE TABLE t (x INTEGER)"))
+    clave = tmp_path / "r.key"
+    respaldo.generar_clave(clave)
+    assert respaldo.principal(["crear", "--url", base, "--clave", str(clave), "--dir", str(tmp_path / "r"),
+                               "--subir", azure.url]) == 0
+    local = next((tmp_path / "r").glob("nevvera-*.enc"))
+    assert azure.recibidos[0][2] == local.read_bytes()
+    salida = capsys.readouterr()
+    assert "Subido a" in salida.out and "SECRETO" not in salida.out + salida.err

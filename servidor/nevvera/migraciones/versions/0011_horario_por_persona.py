@@ -4,15 +4,15 @@ Agrega `membresia.horario_desde` y `horario_hasta` (minutos desde la medianoche,
 turnos anteriores pasan a las franjas que usaba config.py: turno 1 de 08:00 a 20:00 y turno 2 de 20:00 a 08:00.
 La bajada vuelve a un turno: 1 si el horario incluye el mediodía, 2 si no.
 
-Revision ID: 0007
-Revises: 0006
+Revision ID: 0011
+Revises: 0010
 Create Date: 2026-12-09
 """
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0007"
-down_revision = "0006"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 

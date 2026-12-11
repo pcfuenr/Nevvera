@@ -64,7 +64,7 @@ def caidas(rng, disp, mttr):
 
 
 def union(*listas):
-    iv = sorted(x for l in listas for x in l)
+    iv = sorted(intervalo for lista in listas for intervalo in lista)
     out = []
     for a, b in iv:
         if out and a <= out[-1][1]:

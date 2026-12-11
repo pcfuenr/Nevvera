@@ -1,0 +1,9 @@
+Cortes de WiFi SIMULADOS en el PC (no medidos en la placa), 2026-12-09.
+Salida de firmware/test/test_firmware.cpp con g++ 14: un ciclo de 30 s, 1 h normal, el corte y 2 h normales;
+buffer de 2900 lecturas y lotes de 500. El corte real con la ESP32 sigue pendiente (issue #39).
+
+  corte de   60 min:   480 lecturas,   480 recibidas,    0 perdidas, al dia en 0 ciclo(s) extra
+  corte de  240 min:   840 lecturas,   840 recibidas,    0 perdidas, al dia en 0 ciclo(s) extra
+  corte de 1440 min:  3240 lecturas,  3240 recibidas,    0 perdidas, al dia en 0 ciclo(s) extra
+  corte de 1500 min:  3360 lecturas,  3259 recibidas,  101 perdidas, al dia en 0 ciclo(s) extra
+22 pruebas del firmware OK

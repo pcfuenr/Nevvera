@@ -1,1 +1,1 @@
-8 pruebas del firmware OK
+22 pruebas del firmware OK

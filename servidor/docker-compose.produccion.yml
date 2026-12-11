@@ -34,3 +34,4 @@ services:
   respaldo:
     environment:
       DATABASE_URL: postgresql://nevvera:${NEVVERA_DB_CLAVE:?Defina NEVVERA_DB_CLAVE}@db:5432/nevvera
+      NEVVERA_BACKUP_SUBIR_URL: ${NEVVERA_BACKUP_SUBIR_URL:-}     # copia de cada respaldo fuera del VPS

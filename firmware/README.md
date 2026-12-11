@@ -1,7 +1,9 @@
 # Firmware del nodo (ESP32)
 
 Un nodo por equipo de frío: lee la temperatura cada 30 s, la guarda en un buffer de 24 h (en RAM, pendiente pasarlo a
-flash), la envía por HTTPS a `POST /api/lecturas` y hace sonar la alarma local si el equipo pasa 15 min sobre su límite.
+flash), la envía por HTTPS a `POST /api/lecturas` y hace sonar la alarma local si el equipo pasa más que la tolerancia
+sobre su límite. El límite y la tolerancia parten con los de `config.h` y después siguen la regla del panel, que el
+servidor manda en cada respuesta.
 
 ## Sensor
 

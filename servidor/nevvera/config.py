@@ -1,7 +1,7 @@
 """Configuración del MVP de Nevvera. Cada valor se puede cambiar con una variable de entorno.
 
-Los valores por defecto salen de la presentación de E2: silencio de 5min, escalamiento a los 10min,
-línea base de 3 días (72 horas), CUSUM con k de 0,5 y h de 4,77.
+La alerta de silencio tiene un umbral menor a 5min para dejar margen al vigilante (RNF-D-3).
+Escalamiento a los 10min, línea base de 3 días (72 horas), CUSUM con k de 0,5 y h de 4,77.
 """
 import os
 from dataclasses import dataclass
@@ -12,9 +12,13 @@ class Config:
     database_url: str = "sqlite:///nevvera.db"
     canales: str = "simulado"          # simulado escribe en un archivo, real usa SMTP y WhatsApp Cloud API, o una lista: whatsapp,sms
     outbox: str = "outbox.jsonl"
+    outbox_max_mb: int = 5             # el archivo simulado se rota al pasar este tamaño (brecha B8)
+    outbox_conservar: int = 3          # archivos rotados que se guardan
+    outbox_dias: int = 15              # también se rota y se borra por antigüedad: ningún aviso dura más de 30 días
     dev: bool = False                  # habilita las claves demo y las rutas /api/dev
     watchdog_segundos: int = 30        # cada cuánto corre el vigilante, 0 lo desactiva
-    silencio_min: int = 5
+    silencio_min: int = 4            # tiempo sin contacto antes de alertar
+    vigencia_lectura_min: int = 5    # edad máxima de la temperatura para considerarla reciente
     escalamiento_min: int = 10
     recuperacion_min: int = 5          # tiempo continuo bajo el límite para resolver una excursión
     persistencia_min: int = 15         # aviso único si sigue alta después de registrar la acción
@@ -35,9 +39,13 @@ class Config:
         c.database_url = os.getenv("DATABASE_URL", c.database_url)
         c.canales = os.getenv("NEVVERA_CANALES", c.canales)
         c.outbox = os.getenv("NEVVERA_OUTBOX", c.outbox)
+        c.outbox_max_mb = max(1, int(os.getenv("NEVVERA_OUTBOX_MAX_MB", c.outbox_max_mb)))
+        c.outbox_conservar = max(0, int(os.getenv("NEVVERA_OUTBOX_CONSERVAR", c.outbox_conservar)))
+        c.outbox_dias = max(1, int(os.getenv("NEVVERA_OUTBOX_DIAS", c.outbox_dias)))
         c.dev = os.getenv("NEVVERA_DEV", "0") == "1"
         c.secret_key_file = os.getenv("NEVVERA_SECRET_KEY_FILE", c.secret_key_file)
         c.watchdog_segundos = int(os.getenv("NEVVERA_WATCHDOG_S", c.watchdog_segundos))
+        c.silencio_min = max(1, int(os.getenv("NEVVERA_SILENCIO_MIN", c.silencio_min)))
         c.base_horas = int(os.getenv("NEVVERA_BASE_HORAS", c.base_horas))
         c.recuperacion_min = max(1, int(os.getenv("NEVVERA_RECUPERACION_MIN", c.recuperacion_min)))
         c.persistencia_min = max(1, int(os.getenv("NEVVERA_PERSISTENCIA_MIN", c.persistencia_min)))
