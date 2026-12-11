@@ -91,6 +91,33 @@ class CanalSMTP:
             s.send_message(msg)
 
 
+_WA_FORMATOS = (
+    ("ESCALADA", "🔴🚨 *ALERTA ESCALADA — SIN CONFIRMAR* 🚨🔴", "🌡️",
+     "⚠️ *Nadie atendió el aviso inicial.* Riesgo alto de pérdida de cadena de frío. Actúe de inmediato."),
+    ("PROBLEMA PERSISTENTE.", "🔥🚨 *PROBLEMA PERSISTENTE — EQUIPO SIN RECUPERAR* 🚨🔥", "🌡️",
+     "⚠️ *La temperatura sigue fuera de rango tras la acción registrada.* Intervención urgente para evitar pérdida de mercadería."),
+    ("ALERTA CRÍTICA.", "🚨 *ALERTA CRÍTICA — CADENA DE FRÍO EN RIESGO* 🚨", "🌡️",
+     "⚠️ *Atención inmediata requerida:* revise el equipo ahora para evitar pérdida de mercadería. Si no confirma recepción, se escalará automáticamente."),
+    ("SIN DATOS.", "📡🚨 *ALERTA SIN DATOS — EQUIPO SIN CONEXIÓN* 🚨📡", "⚠️",
+     "🔌 *Verifique energía eléctrica, WiFi y estado físico del equipo de inmediato.*"),
+    ("AVISO TEMPRANO.", "📈⚠️ *AVISO TEMPRANO — TEMPERATURA EN ALZA* ⚠️📈", "🌡️",
+     "🛠️ *Revise sello, puerta y funcionamiento del equipo antes de perder la cadena de frío.*"),
+)
+
+
+def formatear_whatsapp(texto, dominio=None):
+    """Da formato visual de urgencia para WhatsApp en texto libre (negritas, iconos y enlace al panel)."""
+    for prefijo, titulo, icono, pie in _WA_FORMATOS:
+        if texto.startswith(prefijo):
+            detalle = texto if prefijo == "ESCALADA" else texto[len(prefijo):].strip()
+            for cierre in (" Confirme en el panel.", " Revise el equipo y el panel."):
+                detalle = detalle.removesuffix(cierre)
+            dom = (dominio or "").strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+            enlace = f"👉 *Confirmar en el panel:* https://{dom}/" if dom else "👉 *Confirme recepción de inmediato en el panel de Nevvera.*"
+            return f"{titulo}\n\n{icono} {detalle}\n\n{pie}\n\n{enlace}"
+    return texto
+
+
 class CanalWhatsApp:
     """WhatsApp Business Cloud API. Fuera de la ventana de 24h con el cliente, Meta solo deja enviar mensajes de plantilla
     aprobada: con WA_PLANTILLA definida se envía esa plantilla y el texto de la alerta va como su variable {{1}}."""
@@ -102,6 +129,7 @@ class CanalWhatsApp:
         self.base = os.getenv("WA_API_BASE", "https://graph.facebook.com/v20.0")
         self.plantilla = os.getenv("WA_PLANTILLA")
         self.idioma = os.getenv("WA_IDIOMA", "es")
+        self.dominio = os.getenv("NEVVERA_DOMINIO")
 
     def enviar(self, destino, texto, ts):
         mensaje = {"messaging_product": "whatsapp", "to": destino.lstrip("+")}
@@ -109,7 +137,7 @@ class CanalWhatsApp:
             mensaje.update(type="template", template={"name": self.plantilla, "language": {"code": self.idioma},
                            "components": [{"type": "body", "parameters": [{"type": "text", "text": texto}]}]})
         else:
-            mensaje.update(type="text", text={"body": texto})
+            mensaje.update(type="text", text={"body": formatear_whatsapp(texto, self.dominio)})
         req = urllib.request.Request(f"{self.base}/{self.telefono_id}/messages", data=json.dumps(mensaje).encode(),
                                      headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
         urllib.request.urlopen(req, timeout=15).read()

@@ -74,6 +74,8 @@ def whatsapp(monkeypatch):
     monkeypatch.setenv("WA_TOKEN", "token-de-prueba")
     monkeypatch.setenv("WA_PHONE_ID", "12345")
     monkeypatch.setenv("WA_API_BASE", f"http://127.0.0.1:{srv.server_address[1]}")
+    monkeypatch.delenv("WA_PLANTILLA", raising=False)
+    monkeypatch.delenv("NEVVERA_DOMINIO", raising=False)
     yield recibidos
     srv.shutdown()
 
@@ -92,7 +94,27 @@ def test_whatsapp_envia_texto_con_el_token_y_el_telefono_sin_signo_mas(whatsapp)
     CanalWhatsApp().enviar("+56900000002", "ALERTA CRÍTICA. Texto.", T0)
     ruta, cabeceras, cuerpo = whatsapp[0]
     assert ruta == "/12345/messages" and cabeceras["Authorization"] == "Bearer token-de-prueba"
-    assert cuerpo["to"] == "56900000002" and cuerpo["type"] == "text" and cuerpo["text"]["body"].startswith("ALERTA")
+    assert cuerpo["to"] == "56900000002" and cuerpo["type"] == "text"
+    assert "ALERTA CRÍTICA" in cuerpo["text"]["body"] and "Texto." in cuerpo["text"]["body"]
+
+
+def test_whatsapp_formatea_urgencia_y_enlace_del_panel(whatsapp, monkeypatch):
+    monkeypatch.setenv("NEVVERA_DOMINIO", "nevvera.ejemplo.cl")
+    casos = [
+        ("ALERTA CRÍTICA. Vitrina lleva 5min sobre 5°C. Confirme en el panel.", "CADENA DE FRÍO EN RIESGO"),
+        ("ESCALADA, sin confirmar a los 10min. ALERTA CRÍTICA. Vitrina. Confirme en el panel.", "ALERTA ESCALADA"),
+        ("PROBLEMA PERSISTENTE. Vitrina sigue sobre el límite. Revise el equipo y el panel.", "PROBLEMA PERSISTENTE"),
+        ("SIN DATOS. Vitrina no reporta hace 5min. Confirme en el panel.", "EQUIPO SIN CONEXIÓN"),
+        ("AVISO TEMPRANO. Vitrina sube. Confirme en el panel.", "TEMPERATURA EN ALZA"),
+    ]
+    canal = CanalWhatsApp()
+    for i, (texto, esperado) in enumerate(casos):
+        canal.enviar("+56900000002", texto, T0 + i)
+        cuerpo = whatsapp[i][2]["text"]["body"]
+        assert esperado in cuerpo and "https://nevvera.ejemplo.cl/" in cuerpo
+        assert "Confirme en el panel." not in cuerpo and "Revise el equipo y el panel." not in cuerpo
+    canal.enviar("+56900000002", "Mensaje libre", T0 + 10)
+    assert whatsapp[-1][2]["text"]["body"] == "Mensaje libre"
 
 
 def test_whatsapp_con_plantilla_pasa_el_texto_como_variable(whatsapp, monkeypatch):
