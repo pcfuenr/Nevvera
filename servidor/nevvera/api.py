@@ -162,16 +162,21 @@ def crear_app(cfg=None, reloj=time.time):
                 raise
 
     def vigilar():
-        while not parar.wait(cfg.watchdog_segundos):
+        intervalo = cfg.watchdog_segundos
+        espera = intervalo
+        while not parar.wait(espera):
+            inicio = time.monotonic()
             try:
-                ahora = int(app.state.reloj())
                 with escribir() as db:
+                    ahora = int(app.state.reloj())
                     servicio.tick(db, cfg, canales, ahora)
                     if ahora - app.state.ultima_retencion > 86400:      # una vez al día
                         servicio.retencion(db, cfg, ahora)
                         app.state.ultima_retencion = ahora
             except Exception as e:      # el vigilante nunca debe morir
                 print("vigilante:", e)
+            # El trabajo de este ciclo cuenta dentro del intervalo entre revisiones.
+            espera = max(0, intervalo - (time.monotonic() - inicio))
 
     @asynccontextmanager
     async def vida(_):
