@@ -433,6 +433,23 @@ def ventana_ritmo(res):
     return deteccion.ventana_deriva(res["S"]) if res and res["alarma"] else 12
 
 
+def minutos_recuperacion(cfg, equipo):
+    """Tiempo continuo bajo el límite para dar por resuelta una excursión: el mismo que la tolerancia del equipo, con
+    `recuperacion_min` como máximo. Así un equipo que alerta al minuto también se resuelve al minuto, y uno con 15 min
+    de tolerancia sigue esperando 5."""
+    return min(cfg.recuperacion_min, max(1, equipo.tolerancia_min))
+
+
+def silencio_ts(db, equipo):
+    """Hora en que alguien confirmó en el panel la recepción de la excursión abierta del equipo, o None.
+    La placa solo calla su buzzer si su propia excursión ya estaba en curso a esa hora (AlarmaLocal::aplicar_silencio):
+    si la temperatura volvió al rango y subió de nuevo después, es otra excursión y suena, aunque la alerta anterior
+    siga abierta aquí. Sin internet la placa no recibe nada y el buzzer sigue sonando."""
+    return db.scalars(select(Alerta.recibida_ts).where(
+        Alerta.equipo_id == equipo.id, Alerta.tipo == "excursion", Alerta.estado == "abierta",
+        Alerta.recibida_ts.is_not(None)).order_by(Alerta.id.desc())).first()
+
+
 def seguir_excursion(db, cfg, canales, nodo, ahora):
     """Acción y resolución son eventos distintos; solo datos continuos prueban recuperación."""
     if nodo.ultima_ts is None or nodo.ultimo_contacto is None or not (
@@ -459,7 +476,8 @@ def seguir_excursion(db, cfg, canales, nodo, ahora):
     if not a:
         return
     if ultima.temp <= eq.limite_c:
-        ventana = cfg.recuperacion_min * 60
+        minutos = minutos_recuperacion(cfg, eq)
+        ventana = minutos * 60
         filas = db.execute(select(Lectura.ts, Lectura.temp).where(Lectura.nodo_id == nodo.id,
             Lectura.ts >= max(a.creada, ultima.ts - ventana - 90), Lectura.ts <= ultima.ts)
             .order_by(Lectura.ts.desc())).all()
@@ -470,7 +488,7 @@ def seguir_excursion(db, cfg, canales, nodo, ahora):
             desde = previa = ts
         if ultima.ts - desde >= ventana:
             a.estado, a.resuelta_ts = "resuelta", ahora
-            registrar(db, "Recuperación", f"Alerta {a.id} resuelta: {eq.nombre} permaneció {cfg.recuperacion_min} min dentro del rango.", "Sistema", ahora, eq.local_id)
+            registrar(db, "Recuperación", f"Alerta {a.id} resuelta: {eq.nombre} permaneció {minutos} min dentro del rango.", "Sistema", ahora, eq.local_id)
     elif a.accion_ts is not None and a.persistencia_ts is None and ahora - a.accion_ts >= cfg.persistencia_min * 60:
         a.persistencia_ts = ahora
         notificar(db, cfg, canales, a, eq, "persistencia", ahora)
@@ -670,8 +688,8 @@ def alerta_dict(a, equipo, cfg, ahora):
             "titulo": TITULO[a.tipo], "mensaje": a.mensaje, "creada": a.creada, "escalada": a.escalada_ts is not None,
             "t_apertura": a.t_apertura, "confirmada_ts": a.confirmada_ts, "t_conf_s": a.t_conf_s, "causa": a.causa,
             "accion_ts": a.accion_ts, "resuelta_ts": a.resuelta_ts, "persistencia_ts": a.persistencia_ts,
-            "recuperacion_min": cfg.recuperacion_min,
-            "recuperacion_texto": "3 horas completas con tendencia normal" if a.tipo == "deriva" else f"{cfg.recuperacion_min} min estables dentro del rango",
+            "recuperacion_min": minutos_recuperacion(cfg, equipo),
+            "recuperacion_texto": "3 horas completas con tendencia normal" if a.tipo == "deriva" else f"{minutos_recuperacion(cfg, equipo)} min estables dentro del rango",
             "acciones": json.loads(a.acciones) if a.acciones else [], "nota": a.nota, "recibida_ts": a.recibida_ts,
             "restante_s": max(0, cfg.escalamiento_min * 60 - (ahora - a.creada))
             if a.estado == "abierta" and a.recibida_ts is None else 0}

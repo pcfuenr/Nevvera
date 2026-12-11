@@ -20,6 +20,19 @@ inline bool leer_numero(const char* desde, const char* clave, float* valor) {
   return true;
 }
 
+// Lee "silencio_ts" de la respuesta: la hora Unix en que alguien confirmó en el panel la recepción de la excursión
+// abierta. Devuelve 0 si viene null, falta (servidor antiguo) o no es un número: no hay nada que silenciar.
+inline uint32_t leer_silencio(const char* json) {
+  const char* p = json ? strstr(json, "\"silencio_ts\"") : nullptr;
+  if (!p) return 0;
+  p += strlen("\"silencio_ts\"");
+  while (*p == ' ') p++;
+  if (*p++ != ':') return 0;
+  while (*p == ' ') p++;
+  if (*p < '0' || *p > '9') return 0;                  // null, negativo u otra cosa
+  return (uint32_t)strtoul(p, nullptr, 10);
+}
+
 // Devuelve false si la respuesta no trae una regla válida (servidor antiguo, cuerpo cortado o fuera de rango);
 // en ese caso la placa sigue con la que tenía.
 inline bool leer_regla(const char* json, int16_t* limite_centi, uint32_t* tolerancia_s) {

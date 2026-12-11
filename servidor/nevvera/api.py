@@ -448,8 +448,10 @@ def crear_app(cfg=None, reloj=time.time):
             ids = [a.id for a in nuevas]
             # La regla vigente va en la respuesta para que la alarma local de la placa siga lo que se cambie en el panel.
             regla = {"limite_c": equipo.limite_c, "tolerancia_min": equipo.tolerancia_min}
+            silencio = servicio.silencio_ts(db, equipo)    # cuándo se confirmó la recepción en el panel, o None
         request.state.lecturas_aceptadas = aceptadas
-        return {"aceptadas": aceptadas, "duplicadas": duplicadas, "alertas_nuevas": ids, "regla": regla}
+        return {"aceptadas": aceptadas, "duplicadas": duplicadas, "alertas_nuevas": ids, "regla": regla,
+                "silencio_ts": silencio}
 
     @app.get("/api/yo")
     def yo(request: Request):
