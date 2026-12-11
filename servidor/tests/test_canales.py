@@ -233,7 +233,7 @@ def test_canales_por_lista_sin_exigir_los_demas(monkeypatch):
 
 def lineas(ruta):
     with open(ruta, encoding="utf-8") as f:
-        return [json.loads(l) for l in f]
+        return [json.loads(linea) for linea in f]
 
 
 def test_outbox_rota_por_tamano_y_conserva_solo_los_ultimos(tmp_path):
@@ -247,7 +247,8 @@ def test_outbox_rota_por_tamano_y_conserva_solo_los_ultimos(tmp_path):
     actual = lineas(ruta)
     assert actual[-1]["texto"] == "Aviso 39" and actual[0]["texto"] != "Aviso 0"
     assert all(len(open(r[1], "rb").read()) <= 300 + 100 for r in rotados)
-    vistos = [l["texto"] for r in reversed(rotados) for l in lineas(r[1])] + [l["texto"] for l in actual]
+    vistos = [aviso["texto"] for r in reversed(rotados) for aviso in lineas(r[1])]
+    vistos.extend(aviso["texto"] for aviso in actual)
     assert vistos == [f"Aviso {i}" for i in range(40 - len(vistos), 40)]      # sin perder ni repetir los recientes
 
 
@@ -259,11 +260,12 @@ def test_outbox_rota_y_borra_por_antiguedad(tmp_path):
     canal.enviar("+56900000001", "Aviso del día", T0 + 3600)
     assert canal.rotados() == []
     canal.enviar("+56900000001", "Aviso 16 días después", T0 + 16 * 86400)
-    assert [l["texto"] for l in lineas(ruta)] == ["Aviso 16 días después"]
-    assert [l["texto"] for l in lineas(canal.rotados()[0][1])] == ["Aviso viejo", "Aviso del día"]
+    assert [aviso["texto"] for aviso in lineas(ruta)] == ["Aviso 16 días después"]
+    assert [aviso["texto"] for aviso in lineas(canal.rotados()[0][1])] == ["Aviso viejo", "Aviso del día"]
     canal.enviar("+56900000001", "Aviso 32 días después", T0 + 32 * 86400)
     # El rotado a los 16 días tiene más de 15 días: se borró. Ningún aviso dura más de 30 días.
-    textos = [l["texto"] for r in canal.rotados() for l in lineas(r[1])] + [l["texto"] for l in lineas(ruta)]
+    textos = [aviso["texto"] for r in canal.rotados() for aviso in lineas(r[1])]
+    textos.extend(aviso["texto"] for aviso in lineas(ruta))
     assert textos == ["Aviso 16 días después", "Aviso 32 días después"]
     otro = tmp_path / "outbox.jsonl.copia"            # archivos que no son rotados no se tocan
     otro.write_text("x")

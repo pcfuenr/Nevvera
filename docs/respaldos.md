@@ -75,7 +75,7 @@ Dos hallazgos para el informe:
 Con `NEVVERA_BACKUP_SUBIR_URL` en `servidor/.env`, el servicio `respaldo` sube cada respaldo recién creado a un contenedor de Azure Blob Storage. Así, si se pierde el VPS, los respaldos siguen afuera. Van cifrados, así que Azure no puede leerlos, y la clave nunca sale del VPS.
 
 - La URL lleva un token SAS que solo permite **crear y escribir** (`sp=cw`): quien la robe desde el VPS no puede leer, listar ni borrar los respaldos que ya están afuera.
-- Se manda el MD5 de cada archivo y Azure rechaza uno que llegue distinto. Ante un error de red o del servidor se reintenta 3 veces; si igual falla, queda en el log (`respaldo fallido: no se pudo subir ...`) y el respaldo local se conserva. El token nunca aparece en el log.
+- Se manda el MD5 de cada archivo y Azure rechaza uno que llegue distinto. Ante un error de red o del servidor se reintenta 3 veces; si igual falla, queda en el log (`Copia externa fallida (el respaldo local ... sí quedó): no se pudo subir ...`) y el respaldo local se conserva. El token nunca aparece en el log.
 
 Puesta en marcha, una sola vez (Azure CLI, con una cuenta de almacenamiento en **otra región** que la del VPS):
 

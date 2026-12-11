@@ -78,12 +78,14 @@ def sembrar(url):
     ahora = int(time.time())
     with Session(eng) as db:
         n = 0
-        for l in range(1, LOCALES + 1):
-            loc = Local(nombre=f"Local {l}")
+        for n_local in range(1, LOCALES + 1):
+            loc = Local(nombre=f"Local {n_local}")
             db.add(loc)
             db.flush()
-            persona(db, loc.id, f"Encargado {l}", f"e{l}@ejemplo.cl", f"+5690000{l:04d}", 1, f"clave{l}", ahora)
-            persona(db, loc.id, f"Encargado B{l}", f"b{l}@ejemplo.cl", None, 2, f"claveb{l}", ahora)
+            persona(db, loc.id, f"Encargado {n_local}", f"e{n_local}@ejemplo.cl",
+                    f"+5690000{n_local:04d}", 1, f"clave{n_local}", ahora)
+            persona(db, loc.id, f"Encargado B{n_local}", f"b{n_local}@ejemplo.cl",
+                    None, 2, f"claveb{n_local}", ahora)
             for e in range(NODOS_POR_LOCAL):
                 n += 1
                 eq = Equipo(local_id=loc.id, nombre=f"Equipo {n}", tipo="vitrina", limite_c=5.0)
@@ -152,9 +154,10 @@ def medir(a, nodos, contar_guardadas, contar_avisos):
     vaciado = time.perf_counter() - t0
     total = nodos * por_nodo
     guardadas = contar_guardadas(lat)
+    latencias = [duracion for duracion, _ in lat]
     res["A_rafaga"] = {"lecturas_enviadas": total, "lecturas_guardadas": guardadas, "vaciado_s": round(vaciado, 2),
-                       "lecturas_por_s": round(total / vaciado), "latencia_envio_p50_s": round(pct([l[0] for l in lat], 50), 3),
-                       "latencia_envio_p95_s": round(pct([l[0] for l in lat], 95), 3),
+                       "lecturas_por_s": round(total / vaciado), "latencia_envio_p50_s": round(pct(latencias, 50), 3),
+                       "latencia_envio_p95_s": round(pct(latencias, 95), 3),
                        "meta": "200 lect/s o más y vaciado de 300s o menos",
                        "cumple": total / vaciado >= 200 and vaciado <= 300 and guardadas == total}
 
@@ -164,8 +167,9 @@ def medir(a, nodos, contar_guardadas, contar_avisos):
         inicio = time.time()
         ts = int(time.time())          # hora real. La API rechaza lecturas con más de 5min de adelanto
         with ThreadPoolExecutor(a.concurrencia) as ex:
-            lat_b += [l[0] for l in ex.map(lambda k: post(f"tok{k}", [{"seq": ts // 30, "ts": ts, "temp_c": 3.1}]),
-                                          range(1, nodos + 1))]
+            envios = ex.map(lambda k: post(f"tok{k}", [{"seq": ts // 30, "ts": ts, "temp_c": 3.1}]),
+                            range(1, nodos + 1))
+            lat_b.extend(duracion for duracion, _ in envios)
         if ronda == 0:
             time.sleep(max(0, 30 - (time.time() - inicio)))
     res["B_regimen_normal"] = {"envios": len(lat_b), "latencia_p50_s": round(pct(lat_b, 50), 4),

@@ -168,6 +168,19 @@ class Notificacion(Base):
     latencia_ms: Mapped[int] = mapped_column(Integer)
 
 
+class ReporteEmitido(Base):
+    """Cada reporte CSV que entregó el servidor, con su SHA-256. La verificación compara contra esta tabla: un
+    reporte alterado con el hash recalculado no aparece aquí."""
+    __tablename__ = "reporte_emitido"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    local_id: Mapped[int] = mapped_column(ForeignKey("local.id"))
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"))
+    desde: Mapped[int] = mapped_column(BigInteger)          # período [desde, hasta), en segundos UTC
+    hasta: Mapped[int] = mapped_column(BigInteger)
+    hash: Mapped[str] = mapped_column(String(64), index=True)
+    ts: Mapped[int] = mapped_column(BigInteger)
+
+
 class Evento(Base):
     """Bitácora de solo agregar. Cada registro guarda el hash SHA-256 del anterior."""
     __tablename__ = "evento"

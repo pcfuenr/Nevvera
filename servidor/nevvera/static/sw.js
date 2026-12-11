@@ -1,5 +1,5 @@
 // Guarda solo la carcasa del panel. Los datos (/api) siempre van a la red, nunca se guardan.
-const CACHE = 'nevvera-v5';
+const CACHE = 'nevvera-v6';
 const CASCARA = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/styles.css', '/charts.css', '/reports.css', '/app.js', '/charts.js', '/reports.js', '/admin.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CASCARA))));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))));

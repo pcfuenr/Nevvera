@@ -60,7 +60,10 @@ def test_tras_una_excursion_resuelta_no_aparece_deriva(env_corto):
     y al volver a lo normal salía una deriva que no existía y escalaba cada 10 min."""
     env = env_corto
     r = random.Random(3)
-    normal = lambda ts: 3.2 + r.gauss(0, 0.1)
+
+    def normal(_):
+        return 3.2 + r.gauss(0, 0.1)
+
     env.t = T0
     env.enviar(3, T0 - 26 * 3600, T0 - 30, normal)            # 26 h normales, 24 de línea base
     env.t = T0 + 2 * 3600

@@ -2,7 +2,7 @@ const CLAVE = 'nevvera_clave';
 const S = {yo: null, estado: null, solicitudes: [], solicitudesPendientes: [], misDatos: null, view: 'inicio', tab: 'inicio', off: 0, tras: 0, salud: null, conectado: true,
            alertaId: null, det: null, lect: null, serieA: null, abierta: null,
            eqSel: null, lectE: null, serie: null, rango: 24,
-           cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, csv: ''};
+           cat: null, step: 1, causa: null, acc: [], nota: '', t0: null, conf: null, horasRep: 24, rangoRep: null, csv: ''};
 
 // Utilidades
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));

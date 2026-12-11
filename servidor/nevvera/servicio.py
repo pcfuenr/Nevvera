@@ -20,6 +20,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from . import deteccion
 from .modelos import (Alerta, Consentimiento, Equipo, Evento, Local, Lectura, MediaHoraria, Membresia, Nodo,
+                      ReporteEmitido,
                       Notificacion, SesionAcceso, SolicitudDerecho, Usuario)
 
 CAUSAS = ["Puerta mal cerrada", "Corte de luz", "Falla del compresor", "Mercadería recién cargada",
@@ -128,20 +129,21 @@ def _insert_ignorar(db, tabla):
 def ingerir(db, nodo, lecturas, ahora):
     """Guarda las lecturas nuevas. Una lectura repetida (mismo nodo y seq) se ignora. Devuelve (aceptadas, duplicadas)."""
     nodo.ultimo_contacto = ahora
-    por_seq = {l["seq"]: l for l in lecturas}
+    por_seq = {lectura["seq"]: lectura for lectura in lecturas}
     seqs = list(por_seq)
     existentes = set()
     for i in range(0, len(seqs), 500):
         existentes.update(db.scalars(select(Lectura.seq).where(Lectura.nodo_id == nodo.id,
                                                               Lectura.seq.in_(seqs[i:i + 500]))))
-    nuevas = [l for s, l in por_seq.items() if s not in existentes]
+    nuevas = [lectura for seq, lectura in por_seq.items() if seq not in existentes]
     if nuevas:
         db.execute(_insert_ignorar(db, Lectura.__table__),
-                   [{"nodo_id": nodo.id, "seq": l["seq"], "ts": l["ts"], "temp": l["temp_c"]} for l in nuevas])
+                   [{"nodo_id": nodo.id, "seq": lectura["seq"], "ts": lectura["ts"], "temp": lectura["temp_c"]}
+                    for lectura in nuevas])
         acum = defaultdict(lambda: [0.0, 0])
-        for l in nuevas:
-            a = acum[l["ts"] // 3600]
-            a[0] += l["temp_c"]
+        for lectura in nuevas:
+            a = acum[lectura["ts"] // 3600]
+            a[0] += lectura["temp_c"]
             a[1] += 1
         for hora, (suma, n) in acum.items():
             fila = db.get(MediaHoraria, (nodo.equipo_id, hora))
@@ -150,7 +152,7 @@ def ingerir(db, nodo, lecturas, ahora):
                 fila.n += n
             else:
                 db.add(MediaHoraria(equipo_id=nodo.equipo_id, hora=hora, suma=suma, n=n))
-        mx = max(l["ts"] for l in nuevas)
+        mx = max(lectura["ts"] for lectura in nuevas)
         if nodo.ultima_ts is None or mx > nodo.ultima_ts:
             nodo.ultima_ts = mx
     db.flush()
@@ -713,18 +715,26 @@ def _iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d %H:%M")
 
 
-def reporte_csv(db, cfg, local_id, ahora, horas=24):
-    """Reporte para fiscalización. La última línea es el SHA-256 de todo lo anterior."""
+MAX_DIAS_REPORTE = 366
+
+
+def reporte_csv(db, cfg, local_id, ahora, horas=24, desde=None, hasta=None):
+    """Reporte para fiscalización. La última línea es el SHA-256 de todo lo anterior.
+    Período: las últimas `horas` horas completas, o [desde, hasta) en segundos UTC si se indican."""
     filas = [["hora_utc", "equipo", "temperatura_media_C", "lecturas"]]
-    h1 = ahora // 3600
+    if desde is None:
+        h0, h1 = ahora // 3600 - horas, ahora // 3600
+        a0, a1 = ahora - horas * 3600, ahora + 1      # alertas hasta el momento de emitir, para no ocultar la última
+    else:
+        h0, h1, a0, a1 = desde // 3600, hasta // 3600, desde, hasta
     equipos = db.scalars(select(Equipo).where(Equipo.local_id == local_id).order_by(Equipo.id)).all()
     for eq in equipos:
         for m in db.scalars(select(MediaHoraria).where(MediaHoraria.equipo_id == eq.id,
-                                                      MediaHoraria.hora >= h1 - horas, MediaHoraria.hora < h1)
+                                                      MediaHoraria.hora >= h0, MediaHoraria.hora < h1)
                             .order_by(MediaHoraria.hora)):
             filas.append([_iso(m.hora * 3600), eq.nombre, f"{m.suma / m.n:.2f}", m.n])
     filas.append(["alerta", "equipo", "tipo", "creada_utc", "confirmada_utc", "t_conf_s", "causa", "acciones"])
-    for a in db.scalars(select(Alerta).where(Alerta.creada >= ahora - horas * 3600).order_by(Alerta.id)):
+    for a in db.scalars(select(Alerta).where(Alerta.creada >= a0, Alerta.creada < a1).order_by(Alerta.id)):
         eq = db.get(Equipo, a.equipo_id)
         if eq.local_id != local_id:
             continue
@@ -736,6 +746,25 @@ def reporte_csv(db, cfg, local_id, ahora, horas=24):
     csv.writer(salida, lineterminator='\n').writerows(filas)
     cuerpo = salida.getvalue().removesuffix('\n')
     return cuerpo + "\nsha256," + sha(cuerpo) + "\n"
+
+
+def registrar_reporte(db, usuario, local_id, texto, ahora, horas=24, desde=None, hasta=None):
+    """Guarda el SHA-256 de un reporte ya generado, para que la verificación lo compare con lo emitido.
+    Va aparte de reporte_csv para que el CSV se arme sin tomar el candado de escritura.
+    Un reporte idéntico a uno ya emitido (mismo local y mismo hash) no se vuelve a registrar."""
+    codigo = texto.rstrip("\n").rsplit(",", 1)[1]
+    if desde is None:
+        desde, hasta = ahora - horas * 3600, ahora     # el período de las alertas; las temperaturas, en horas completas
+    previo = db.scalars(select(ReporteEmitido).where(ReporteEmitido.local_id == local_id,
+                                                     ReporteEmitido.hash == codigo)).first()
+    if previo:
+        return previo
+    r = ReporteEmitido(local_id=local_id, usuario_id=usuario.id, desde=desde, hasta=hasta, hash=codigo, ts=ahora)
+    db.add(r)
+    db.flush()
+    registrar(db, "Reporte", f"Reporte N.º {r.id} emitido ({_iso(desde)} a {_iso(hasta)} UTC), SHA-256 {codigo[:12]}…",
+              actor_usuario(usuario), ahora, local_id)
+    return r
 
 
 # Datos personales (Ley 21.719) y retención
@@ -813,7 +842,19 @@ def seudonimizar(db, cfg, usuario, local_id, ahora):
               "Sistema", ahora, local_id)
 
 
-def verificar_reporte(texto):
-    """Comprueba que un reporte CSV no fue alterado, ver nevvera/verificar_reporte.py."""
+def verificar_reporte(db, texto):
+    """Comprueba que un reporte CSV no fue alterado: el SHA-256 debe coincidir con el contenido (ver
+    nevvera/verificar_reporte.py) y además con un reporte que este servidor emitió. Si alguien cambia una cifra y
+    recalcula el hash, el contenido coincide pero el servidor nunca emitió ese código."""
     from .verificar_reporte import verificar
-    return verificar(texto)
+    r = verificar(texto)
+    if not r["integro"]:
+        return {**r, "emitido": False}
+    emitido = db.scalars(select(ReporteEmitido).where(ReporteEmitido.hash == r["esperado"])
+                         .order_by(ReporteEmitido.id)).first()
+    if not emitido:
+        return {**r, "integro": False, "emitido": False,
+                "motivo": "El código coincide con el contenido, pero este servidor no emitió ningún reporte con ese "
+                          "código: el archivo pudo ser alterado y el código recalculado"}
+    return {**r, "emitido": True, "reporte": {"n": emitido.id, "emitido_utc": _iso(emitido.ts),
+                                              "desde_utc": _iso(emitido.desde), "hasta_utc": _iso(emitido.hasta)}}
