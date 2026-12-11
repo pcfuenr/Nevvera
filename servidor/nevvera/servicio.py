@@ -425,11 +425,14 @@ def minutos_recuperacion(cfg, equipo):
     return min(cfg.recuperacion_min, max(1, equipo.tolerancia_min))
 
 
-def alarma_silenciada(db, equipo):
-    """La alarma local de la placa se silencia cuando alguien confirmó en el panel la recepción de la excursión en
-    curso. Sin internet la placa no se entera y sigue sonando, que es justo para lo que está."""
-    return db.scalars(select(Alerta.id).where(Alerta.equipo_id == equipo.id, Alerta.tipo == "excursion",
-                                              Alerta.estado == "abierta", Alerta.recibida_ts.is_not(None))).first() is not None
+def silencio_ts(db, equipo):
+    """Hora en que alguien confirmó en el panel la recepción de la excursión abierta del equipo, o None.
+    La placa solo calla su buzzer si su propia excursión ya estaba en curso a esa hora (AlarmaLocal::aplicar_silencio):
+    si la temperatura volvió al rango y subió de nuevo después, es otra excursión y suena, aunque la alerta anterior
+    siga abierta aquí. Sin internet la placa no recibe nada y el buzzer sigue sonando."""
+    return db.scalars(select(Alerta.recibida_ts).where(
+        Alerta.equipo_id == equipo.id, Alerta.tipo == "excursion", Alerta.estado == "abierta",
+        Alerta.recibida_ts.is_not(None)).order_by(Alerta.id.desc())).first()
 
 
 def seguir_excursion(db, cfg, canales, nodo, ahora):

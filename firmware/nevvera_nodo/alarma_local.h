@@ -18,9 +18,11 @@ class AlarmaLocal {
     activa_ = sobre_ && (ts - desde_) >= tol_;
     return activa_;
   }
-  // Alguien confirmó en el panel la recepción de la excursión en curso ("silenciar" en la respuesta del servidor):
-  // el buzzer se apaga hasta que la temperatura vuelva al rango. Sin internet no llega y el buzzer sigue sonando.
-  void silenciar(bool silencio) { silenciada_ = silencio && sobre_; }
+  // `confirmada_ts` es la hora en que alguien confirmó en el panel la recepción de la excursión abierta ("silencio_ts"
+  // en la respuesta del servidor; 0 si no hay). Solo calla el buzzer si la excursión de la placa ya estaba en curso a
+  // esa hora. Si la temperatura volvió al rango y subió de nuevo después (por ejemplo durante un corte de red), es
+  // otra excursión que nadie confirmó y sigue sonando, aunque la alerta anterior siga abierta en el servidor.
+  void aplicar_silencio(uint32_t confirmada_ts) { silenciada_ = sobre_ && confirmada_ts != 0 && desde_ <= confirmada_ts; }
   bool buzzer() const { return activa_ && !silenciada_; }
   bool silenciada() const { return silenciada_; }
   // Cambia la regla sin perder cuánto lleva sobre el límite. Devuelve true si algo cambió.

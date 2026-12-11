@@ -76,21 +76,28 @@ def test_la_recuperacion_dura_lo_mismo_que_la_tolerancia_hasta_5_min(env, tolera
     assert servicio.minutos_recuperacion(env.app.state.cfg, eq) == minutos
 
 
-def test_confirmar_la_recepcion_silencia_la_alarma_de_la_placa(env):
-    silenciar = lambda temp: env.enviar(3, env.t, env.t, lambda ts: temp)["silenciar"]   # noqa: E731
+def test_la_placa_recibe_la_hora_en_que_se_confirmo_la_recepcion(env):
+    silencio = lambda temp: env.enviar(3, env.t, env.t, lambda ts: temp)["silencio_ts"]   # noqa: E731
     aid = con_excursion(env)
     env.t += 30
-    assert silenciar(9) is False                     # nadie la ha visto: la placa sigue sonando
+    assert silencio(9) is None                       # nadie la ha visto: la placa sigue sonando
     assert env.c.post(f"/api/alertas/{aid}/recibir", headers=env.usuario()).status_code == 200
+    recibida = env.c.get(f"/api/alertas/{aid}", headers=env.usuario()).json()["recibida_ts"]
     env.t += 30
-    assert silenciar(9) is True                      # recibida en el panel: la placa apaga el buzzer
+    assert silencio(9) == recibida                   # la placa calla el buzzer si su excursión empezó antes de esa hora
+    # Bajada breve y nueva subida: la alerta sigue abierta y el servidor manda la misma hora. La placa ve que su
+    # excursión nueva empezó después de la confirmación y no la silencia (test_firmware.cpp).
+    env.t += 30
+    assert silencio(3) == recibida
+    env.t += 30
+    assert silencio(9) == recibida and alertas(env) == [("excursion", "abierta")]
     avanzar(env, 6 * 60, 3)                          # se recupera y la alerta se resuelve
     assert alertas(env) == [("excursion", "resuelta")]
     env.t += 30
-    assert silenciar(3) is False
-    avanzar(env, 16 * 60, 9)                         # una excursión nueva vuelve a sonar hasta que alguien la reciba
+    assert silencio(3) is None
+    avanzar(env, 16 * 60, 9)                         # una excursión nueva no hereda la confirmación anterior
     env.t += 30
-    assert silenciar(9) is False
+    assert silencio(9) is None
 
 
 def test_un_equipo_pausado_guarda_lecturas_pero_no_alerta(env):

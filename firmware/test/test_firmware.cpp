@@ -318,32 +318,68 @@ static void test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta() {
 }
 
 static void test_lee_el_silencio_que_manda_el_servidor() {
-  assert(leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1},\"silenciar\":true}"));
-  assert(leer_silencio("{\"silenciar\": true}"));
-  assert(!leer_silencio("{\"silenciar\":false}"));
-  assert(!leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1}}"));   // servidor antiguo
-  assert(!leer_silencio("{\"silenciar\":tr") && !leer_silencio("") && !leer_silencio(nullptr));         // cortado o vacío
+  assert(leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1},\"silencio_ts\":1796951480}")
+         == 1796951480u);
+  assert(leer_silencio("{\"silencio_ts\": 1796951480}") == 1796951480u);
+  assert(leer_silencio("{\"silencio_ts\":null}") == 0);
+  assert(leer_silencio("{\"aceptadas\":1,\"regla\":{\"limite_c\":30.1,\"tolerancia_min\":1}}") == 0);   // servidor antiguo
+  assert(leer_silencio("{\"silencio_ts\":-5}") == 0 && leer_silencio("{\"silencio_ts\":") == 0);
+  assert(leer_silencio("") == 0 && leer_silencio(nullptr) == 0);
 }
 
-static void test_silenciar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango() {
+// Respuesta del servidor con la hora en que se confirmó la recepción (0 = null).
+static uint32_t respuesta(char* buf, size_t n, uint32_t confirmada) {
+  if (confirmada) snprintf(buf, n, "{\"aceptadas\":1,\"silencio_ts\":%u}", (unsigned)confirmada);
+  else snprintf(buf, n, "{\"aceptadas\":1,\"silencio_ts\":null}");
+  return leer_silencio(buf);
+}
+
+static void test_confirmar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango() {
   AlarmaLocal a(3010, 60);
+  char r[96];
   uint32_t t = 1000000;
-  a.silenciar(true);                                                     // sin excursión no hay nada que silenciar
+  a.aplicar_silencio(respuesta(r, sizeof r, t));                         // sin excursión no hay nada que silenciar
   assert(!a.silenciada());
   for (int i = 0; i < 2; i++, t += 30) assert(!a.actualizar(t, 4000));   // 30 s sobre el límite
   assert(a.actualizar(t, 4000) && a.buzzer());                           // al minuto suena
-  a.silenciar(true);                                                     // confirmaron la recepción en el panel
+  const uint32_t confirmada = t + 20;
+  a.aplicar_silencio(respuesta(r, sizeof r, confirmada));                // confirmaron la recepción en el panel
   assert(!a.buzzer() && a.silenciada());
-  t += 30;
-  assert(a.actualizar(t, 4100) && !a.buzzer());                          // sigue alta: LED encendido, buzzer callado
-  t += 30;
-  assert(!a.actualizar(t, 2500) && !a.buzzer() && !a.silenciada());      // volvió al rango: se borra el silencio
-  for (int i = 0; i < 2; i++) { t += 30; a.actualizar(t, 4000); }
-  t += 30;
-  assert(a.actualizar(t, 4000) && a.buzzer());                           // una excursión nueva vuelve a sonar
-  a.silenciar(true);
-  a.silenciar(false);                                                    // el servidor dejó de pedir silencio
+  for (int i = 0; i < 4; i++) {                                          // sigue alta: LED encendido, buzzer callado,
+    t += 30;                                                             // y el servidor repite la misma hora
+    assert(a.actualizar(t, 4100) && !a.buzzer());
+    a.aplicar_silencio(respuesta(r, sizeof r, confirmada));
+    assert(a.silenciada());
+  }
+  a.aplicar_silencio(respuesta(r, sizeof r, 0));                         // la alerta se cerró (pausa): vuelve a sonar
   assert(a.buzzer());
+  t += 30;
+  assert(!a.actualizar(t, 2500) && !a.buzzer() && !a.silenciada());      // volvió al rango
+}
+
+static void test_una_confirmacion_anterior_no_silencia_una_subida_nueva() {
+  // Revisión de #106: excursión confirmada; durante un corte de red la placa pasa más de 6 min en rango y la
+  // temperatura vuelve a subir; al reconectar, el servidor aún tiene abierta la alerta anterior y manda su hora.
+  AlarmaLocal a(3010, 60);
+  char r[96];
+  uint32_t t = 2000000;
+  for (int i = 0; i < 3; i++, t += 30) a.actualizar(t, 4000);
+  const uint32_t confirmada = t;
+  a.aplicar_silencio(respuesta(r, sizeof r, confirmada));
+  assert(a.silenciada() && !a.buzzer());
+  for (int i = 0; i < 13; i++) { t += 30; a.actualizar(t, 2500); }       // sin red: 6,5 min dentro del rango
+  for (int i = 0; i < 3; i++) { t += 30; a.actualizar(t, 4000); }        // sube de nuevo y suena
+  assert(a.buzzer());
+  a.aplicar_silencio(respuesta(r, sizeof r, confirmada));                // reconecta: la confirmación es anterior
+  assert(a.actualizar(t, 4000) && a.buzzer() && !a.silenciada());        // a esta subida, así que sigue sonando
+  // Lo mismo con una bajada breve, antes de que el servidor alcance a cerrar la alerta anterior.
+  const uint32_t otra = t;
+  a.aplicar_silencio(respuesta(r, sizeof r, otra));
+  assert(!a.buzzer());
+  t += 30; a.actualizar(t, 2900);                                         // 30 s en rango
+  for (int i = 0; i < 3; i++) { t += 30; a.actualizar(t, 4000); }
+  a.aplicar_silencio(respuesta(r, sizeof r, otra));
+  assert(a.buzzer() && !a.silenciada());
 }
 
 int main() {
@@ -374,7 +410,8 @@ int main() {
   test_una_respuesta_sin_regla_o_mala_no_cambia_nada();
   test_la_alarma_toma_la_regla_nueva_sin_perder_la_cuenta();
   test_lee_el_silencio_que_manda_el_servidor();
-  test_silenciar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango();
-  printf("27 pruebas del firmware OK\n");
+  test_confirmar_apaga_el_buzzer_pero_no_el_led_hasta_volver_al_rango();
+  test_una_confirmacion_anterior_no_silencia_una_subida_nueva();
+  printf("28 pruebas del firmware OK\n");
   return 0;
 }

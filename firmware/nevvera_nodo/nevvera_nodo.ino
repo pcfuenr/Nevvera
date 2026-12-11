@@ -90,7 +90,7 @@ int enviar_lote(const Lectura* l, size_t n) {
   if (codigo == 200) {
     aplicar_regla(respuesta.c_str());
     bool antes = alarma.silenciada();
-    alarma.silenciar(leer_silencio(respuesta.c_str()));
+    alarma.aplicar_silencio(leer_silencio(respuesta.c_str()));
     if (alarma.silenciada() != antes)
       Serial.println(alarma.silenciada() ? "Alarma: silenciada desde el panel (el LED sigue encendido)" : "Alarma: sin silencio");
     digitalWrite(PIN_BUZZER, alarma.buzzer());
