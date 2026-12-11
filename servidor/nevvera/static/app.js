@@ -273,7 +273,7 @@ function vAlerta() {
   return h + '</div></div>';
 }
 async function recibirAlerta() {
-  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento' + (S.det.tipo === 'excursion' ? ' y se apaga el buzzer de la placa.' : '.')); await refrescar(); render(true); }
+  try { S.det = await api('/alertas/' + S.alertaId + '/recibir', {method: 'POST'}); toast('Recepción confirmada. Se detuvo el escalamiento.' + (S.det.tipo === 'excursion' ? ' El buzzer de la placa se apaga en su próximo envío.' : '')); await refrescar(); render(true); }
   catch (e) { toast(e.message); }
 }
 
