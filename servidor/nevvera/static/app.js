@@ -71,7 +71,10 @@ async function refrescar(periodica) {
   catch (e) { S.conectado = false; if (S.yo && ['inicio', 'equipo'].includes(S.view)) render(true); return; }
   finally { actualizando = null; listo(); pintarConexion(); }
   if (S.view === 'inicio' || S.view === 'equipo' || S.view === 'alertas') render(true);
-  else pintarNav();
+  else {
+    pintarNav();
+    if (S.view === 'local') actualizarOperacion();
+  }
 }
 function pintarConexion() {
   const aviso = document.getElementById('connection');
@@ -387,7 +390,7 @@ async function vLocal() {
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
     '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>';
   h += cambioLocalHtml(y);
-  if (dueno) h += seguridadHtml(y) + administracionHtml(e) + await personasHtml();
+  if (dueno) h += seguridadHtml(y) + operacionHtml(e.operacion) + administracionHtml(e) + await personasHtml();
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : (y.rol === 'encargado' ? pausaEncargado(e) : '') + '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
@@ -480,7 +483,7 @@ async function render(suave) {
   const main = document.getElementById('main');
   pintarNav();
   pintarConexion();
-  document.getElementById('app').classList.toggle('sin-sesion', !S.yo);
+  document.getElementById('app').classList.toggle('sin-sesion', !S.yo || !!S.yo.privacidad_requerida);
   if (!S.yo) { main.innerHTML = vLogin(); return; }
   if (S.yo.privacidad_requerida && S.view !== 'privacidad') S.view = 'privacidad';
   const top = main.scrollTop, v = S.view, activo = document.activeElement, foco = activo && activo.id;
@@ -534,16 +537,20 @@ setInterval(() => {
 })();
 
 function vPrivacidad() {
-  return '<div class="angosto">' + pagina('Aviso de privacidad', 'Versión ' + esc(S.yo.privacidad_vigente)) +
-    '<section class="card"><p>Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
+  return '<div class="privacidad"><div class="privacidad-head"><div class="brand">Nevvera</div>' +
+    '<button class="btn sm sec" onclick="salir()">Cerrar sesión</button></div>' +
+    '<section class="card privacidad-card"><div class="privacidad-title"><h1>Aviso de privacidad</h1><span class="pill teal">Versión ' + esc(S.yo.privacidad_vigente) + '</span></div>' +
+    '<p class="privacidad-intro">Nevvera usa los datos de las personas que operan el sistema para identificar acciones, controlar accesos y enviar avisos de temperatura.</p>' +
+    '<div class="privacidad-grid">' +
     blk('Datos que usamos', 'Nombre, correo, teléfono, rol, turno y local. No se solicita RUT, dirección, ubicación del personal, fotos ni datos de pago.') +
     blk('Para qué se usan', 'Permitir el ingreso, atribuir acciones, administrar el local y enviar alertas por correo, WhatsApp o SMS cuando corresponda.') +
     blk('Uso de WhatsApp y SMS', 'Solo se envían avisos por WhatsApp o SMS si la persona entrega su consentimiento expreso. Puede retirarlo cuando quiera desde Mi local.') +
     blk('Conservación', 'Los datos se conservan según las reglas de baja y retención.') +
     blk('Responsable y encargado', 'El comercio que usa Nevvera es responsable del tratamiento de sus datos. Nevvera opera la plataforma como encargado del tratamiento.') +
     blk('Derechos', 'Puede pedir acceso, rectificación, supresión u oposición desde Mis datos personales. Las solicitudes quedan registradas y pueden ser atendidas por el dueño del local.') +
+    '</div>' +
     blk('Transferencias internacionales', 'Los avisos por WhatsApp pueden tratarse por Meta, los SMS por Vonage y los correos por Google u otro proveedor contratado. Estas empresas pueden operar fuera de Chile; se deben aplicar contratos y garantías adecuadas.') +
-    '<button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></section></div>';
+    '<div class="privacidad-actions"><button class="btn" onclick="aceptarPrivacidad()">Aceptar aviso de privacidad</button></div></section></div>';
 }
 
 async function aceptarPrivacidad() {
