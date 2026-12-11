@@ -27,3 +27,5 @@ firmware/test/test_firmware.exe
 .env
 .vscode/
 .idea/
+# Compilación de arduino-cli: el binario lleva el config.h (WiFi y token del nodo)
+firmware/nevvera_nodo/build/
