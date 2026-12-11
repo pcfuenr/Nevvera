@@ -40,7 +40,9 @@ inline bool leer_regla(const char* json, int16_t* limite_centi, uint32_t* tolera
   float limite, tolerancia;
   if (!r || !leer_numero(r, "\"limite_c\"", &limite) || !leer_numero(r, "\"tolerancia_min\"", &tolerancia))
     return false;
-  if (limite < -30 || limite > 40 || tolerancia < 1 || tolerancia > 60) return false;   // los rangos del servidor
+  // Tolerancia 0 vale: el equipo avisa con la primera lectura sobre el límite. El panel pide 1 o más al editar la regla,
+  // pero un equipo puede tener 0 en la base y el servidor ya avisa así; la placa sigue lo mismo.
+  if (limite < -30 || limite > 40 || tolerancia < 0 || tolerancia > 60) return false;
   *limite_centi = (int16_t)lroundf(limite * 100.0f);
   *tolerancia_s = (uint32_t)lroundf(tolerancia) * 60;
   return true;

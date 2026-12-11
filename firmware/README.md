@@ -48,14 +48,14 @@ Módulo de 3 pines (trae la resistencia)      Sensor suelto de 4 pines (rejilla 
 
 El LED se enciende con la alarma o cuando el nodo no tiene WiFi.
 
-La alarma suena cuando el equipo lleva más que su tolerancia sobre el límite (la regla del panel llega en cada respuesta
-del servidor). Para apagar el buzzer, alguien confirma la recepción de la alerta en el panel: el servidor responde
-`"silencio_ts"` con la hora de esa confirmación y la placa calla el buzzer en su próximo envío (hasta 30 s), con el LED
-aún encendido. Solo lo calla si su excursión ya estaba en curso a esa hora: si la temperatura volvió al rango y subió de
-nuevo después (por ejemplo durante un corte de red), es otra excursión que nadie confirmó y sigue sonando, aunque la
-alerta anterior siga abierta en el servidor. Sin internet el aviso de silencio no llega y el buzzer sigue sonando, que
-es justo para lo que está. Si la placa se reinicia en medio de una excursión, cuenta una excursión nueva y vuelve a
-sonar.
+La alarma suena cuando el equipo lleva más que su tolerancia sobre el límite (con tolerancia 0, con la primera lectura
+sobre el límite). La regla del panel llega en cada respuesta del servidor. Para apagar el buzzer, alguien confirma la
+recepción de la alerta en el panel: el servidor responde `"silencio_ts"` con la hora de esa confirmación y la placa
+calla el buzzer en su próximo envío (hasta 30 s), con el LED aún encendido. Solo lo calla si su excursión ya estaba en
+curso a esa hora: si la temperatura volvió al rango y subió de nuevo después (por ejemplo durante un corte de red), es
+otra excursión que nadie confirmó y sigue sonando, aunque la alerta anterior siga abierta en el servidor. Sin internet
+el aviso de silencio no llega y el buzzer sigue sonando, que es justo para lo que está. Si la placa se reinicia en medio
+de una excursión, cuenta una excursión nueva y vuelve a sonar.
 
 ## Compilar y grabar
 
