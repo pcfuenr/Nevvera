@@ -8,9 +8,10 @@ import csv
 import io
 import json
 import secrets
+import threading
 import time
 from collections import defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -177,8 +178,8 @@ def _destinatarios(db, cfg, equipo, ts, escalamiento):
     return elegidos
 
 
-def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
-    """Envía por los canales activos (correo, WhatsApp, SMS) al mismo tiempo. WhatsApp y SMS solo si la persona dio su consentimiento."""
+def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
     prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
     texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
     if tipo == "persistencia":
@@ -195,6 +196,15 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
                 envios.append((u.id, "whatsapp", u.telefono))
             if u.consent_sms and "sms" in canales:
                 envios.append((u.id, "sms", u.telefono))
+    return {"alerta_id": alerta.id, "local_id": equipo.local_id, "tipo": tipo, "ahora": ahora,
+            "texto": texto, "envios": envios}
+
+
+def despachar_aviso(canales, aviso):
+    """Envía por todos los canales activos en paralelo (hasta 2 intentos por canal), sin bloquear la base."""
+    envios = aviso["envios"]
+    texto = aviso["texto"]
+    ahora = aviso["ahora"]
 
     def enviar(e):
         _, canal, destino = e
@@ -207,12 +217,24 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
                 pass
         return "error", int((time.perf_counter() - t0) * 1000)
 
-    resultados = []
-    if envios:
-        with ThreadPoolExecutor(max_workers=len(envios)) as ex:
-            resultados = list(ex.map(enviar, envios))
+    if not envios:
+        return []
+    with ThreadPoolExecutor(max_workers=len(envios)) as ex:
+        return list(ex.map(enviar, envios))
+
+
+def _tipo_evento_aviso(tipo):
+    return {"persistencia": "Persistencia", "inicial": "Notificación"}.get(tipo, "Escalamiento")
+
+
+def registrar_resultados_aviso(db, aviso, resultados):
+    """Guarda cada intento en Notificacion y deja el resumen en la bitácora encadenada."""
+    envios = aviso["envios"]
+    alerta_id = aviso["alerta_id"]
+    tipo = aviso["tipo"]
+    ahora = aviso["ahora"]
     for (uid, canal, _), (estado, ms) in zip(envios, resultados):
-        db.add(Notificacion(alerta_id=alerta.id, usuario_id=uid, canal=canal, tipo=tipo, ts=ahora,
+        db.add(Notificacion(alerta_id=alerta_id, usuario_id=uid, canal=canal, tipo=tipo, ts=ahora,
                             estado=estado, latencia_ms=ms))
     ok = sorted({e[1] for e, r in zip(envios, resultados) if r[0] == "ok"})
     if not envios:
@@ -222,8 +244,100 @@ def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
     else:
         nombres = {"whatsapp": "WhatsApp", "sms": "SMS", "correo": "correo"}
         resumen = "Enviada por " + " y ".join(nombres[c] for c in ok)
-    registrar(db, "Persistencia" if tipo == "persistencia" else "Notificación" if tipo == "inicial" else "Escalamiento", f"Alerta {alerta.id}. {resumen}",
-              "Sistema", ahora, equipo.local_id)
+    registrar(db, _tipo_evento_aviso(tipo), f"Alerta {alerta_id}. {resumen}", "Sistema", ahora, aviso["local_id"])
+
+
+class ColaAvisos:
+    """Envía avisos en hilos aparte para que la ingesta no espere a WhatsApp, SMS ni SMTP (T-P4)."""
+
+    def __init__(self, canales, escribir, workers=4):
+        self.canales, self.escribir, self._workers = canales, escribir, workers
+        self._lock = threading.RLock()
+        self._pool = None
+        self._pendientes = set()
+        self._detenido = False
+
+    def encolar(self, aviso):
+        with self._lock:
+            if self._detenido:
+                return
+            if self._pool is None:
+                self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="nevvera-avisos")
+            fut = self._pool.submit(self._ejecutar, aviso)
+            self._pendientes.add(fut)
+            fut.add_done_callback(self._finalizar)
+
+    def _finalizar(self, fut):
+        with self._lock:
+            self._pendientes.discard(fut)
+
+    def _ejecutar(self, aviso):
+        try:
+            resultados = despachar_aviso(self.canales, aviso)
+            with self.escribir() as db:
+                registrar_resultados_aviso(db, aviso, resultados)
+        except Exception as e:
+            print("aviso:", e)
+            try:
+                with self.escribir() as db:
+                    registrar(db, _tipo_evento_aviso(aviso["tipo"]),
+                              f"Alerta {aviso['alerta_id']}. Error al enviar aviso en segundo plano: {e}",
+                              "Sistema", aviso["ahora"], aviso["local_id"])
+            except Exception as e2:
+                print("aviso bitácora:", e2)
+
+    def esperar(self, timeout=10.0):
+        """Espera a que terminen todos los avisos encolados y queden guardados en la base."""
+        limite = time.monotonic() + timeout
+        while True:
+            with self._lock:
+                pendientes = list(self._pendientes)
+            if not pendientes:
+                return True
+            restante = limite - time.monotonic()
+            if restante <= 0 or wait(pendientes, timeout=restante)[1]:
+                return False
+
+    def detener(self, timeout=10.0):
+        """Drena los avisos pendientes y cierra el pool de hilos."""
+        self.esperar(timeout=timeout)
+        with self._lock:
+            self._detenido = True
+            pool, self._pool = self._pool, None
+        if pool:
+            pool.shutdown(wait=True)
+
+
+def notificar(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Envía por los canales activos (correo, WhatsApp, SMS) al mismo tiempo. WhatsApp y SMS solo si la persona dio su consentimiento.
+
+    Si la sesión registra `avisos_pendientes` en `db.info`, el envío se difiere a segundo plano tras el commit (T-P4).
+    """
+    aviso = preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora)
+    pendientes = db.info.get("avisos_pendientes")
+    if pendientes is not None and aviso["envios"]:
+        pendientes.append(aviso)
+        return
+    resultados = despachar_aviso(canales, aviso)
+    registrar_resultados_aviso(db, aviso, resultados)
+
+
+def reenviar_pendientes(db, cfg, canales, ahora):
+    """Al arrancar, reenvía el aviso inicial de alertas abiertas que quedaron sin ninguna Notificacion (T-P4)."""
+    con_aviso = select(Notificacion.id).where(Notificacion.alerta_id == Alerta.id).exists()
+    huerfanas = db.scalars(
+        select(Alerta).where(Alerta.estado == "abierta", Alerta.recibida_ts.is_(None), ~con_aviso).order_by(Alerta.id)
+    ).all()
+    reenviadas = []
+    for a in huerfanas:
+        eq = db.get(Equipo, a.equipo_id)
+        if not eq or not vigilado(eq):
+            continue
+        if not preparar_aviso(db, cfg, canales, a, eq, "inicial", ahora)["envios"]:
+            continue
+        notificar(db, cfg, canales, a, eq, "inicial", ahora)
+        reenviadas.append(a.id)
+    return reenviadas
 
 
 # Alertas
@@ -248,9 +362,9 @@ def _crear_alerta(db, cfg, canales, equipo, tipo, mensaje, ahora):
 
 
 def reciente(cfg, ts, ahora):
-    """La lectura es de los últimos minutos de silencio. Acepta el adelanto de reloj que también acepta la API,
+    """La lectura está dentro del plazo de vigencia. Acepta el adelanto de reloj que también acepta la API,
     así un nodo con el reloj unos segundos adelantado sigue alertando (defecto D7)."""
-    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.silencio_min * 60
+    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.vigencia_lectura_min * 60
 
 
 def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
@@ -522,6 +636,18 @@ def dar_de_baja(db, equipo, usuario, ahora):
     _cerrar_alertas(db, equipo, "Equipo eliminado", ahora)
 
 
+def rotar_token_nodo(db, equipo, usuario, ahora):
+    """Invalida el token actual del nodo del equipo y genera uno nuevo que se entrega una sola vez (T-P3)."""
+    nodo = db.scalars(select(Nodo).where(Nodo.equipo_id == equipo.id, Nodo.activo.is_(True))).first()
+    if not nodo:
+        raise ValueError("El equipo no tiene un nodo activo")
+    token = secrets.token_urlsafe(32)
+    nodo.token_hash = sha(token)
+    registrar(db, "Configuración", f"Token del nodo rotado para el equipo {equipo.id}: {equipo.nombre}",
+              actor_usuario(usuario), ahora, equipo.local_id)
+    return token
+
+
 # Consultas para el panel
 
 def alerta_dict(a, equipo, cfg, ahora):
@@ -597,8 +723,8 @@ def estado_equipos(db, cfg, local_id, ahora):
                        "temp": ult[1] if ult else None, "ts": ult[0] if ult else None, "estado": estado,
                        "alerta_id": alerta.id if alerta else None, "accion_ts": alerta.accion_ts if alerta else None, "ultima_hace_s": hace,
                        "tipo": eq.tipo, "pausado": eq.pausado_ts is not None,
-                       "lectura_vigente": hace is not None and 0 <= hace < cfg.silencio_min * 60,
-                       "vigencia_s": cfg.silencio_min * 60,
+                       "lectura_vigente": hace is not None and 0 <= hace < cfg.vigencia_lectura_min * 60,
+                       "vigencia_s": cfg.vigencia_lectura_min * 60,
                        "reportando": contacto is not None and 0 <= contacto < cfg.silencio_min * 60,
                        "sobre_desde": sobre_desde, "pendiente_c_dia": pend_dia})
     return salida

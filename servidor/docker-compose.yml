@@ -32,6 +32,8 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://nevvera:cambiar-esta-clave@db:5432/nevvera
       NEVVERA_DEV: "1"          # claves demo. Quitar en producción
+      NEVVERA_SILENCIO_MIN: ${NEVVERA_SILENCIO_MIN:-4}
+      NEVVERA_WATCHDOG_S: ${NEVVERA_WATCHDOG_S:-30}
       NEVVERA_OUTBOX: /tmp/outbox.jsonl   # modo simulado: se rota a los 5 MB o 15 días (brecha B8)
       NEVVERA_SECRET_KEY_FILE: /data/nevvera.key
     volumes:
