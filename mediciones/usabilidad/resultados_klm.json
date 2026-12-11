@@ -1,0 +1,191 @@
+{
+  "meta_s": 90,
+  "toques": 7,
+  "parametros": {
+    "M": 1.35,
+    "P": 1.1,
+    "T": 0.2,
+    "R": 0.5
+  },
+  "escenarios": [
+    {
+      "escenario": "Usuario habitual (conoce el panel)",
+      "s": 19.2,
+      "cumple": true,
+      "detalle": [
+        {
+          "pantalla": "Inicio",
+          "toque": "Atender alerta",
+          "s": 3.15
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Confirmar recepción",
+          "s": 3.15
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Registrar acción correctiva",
+          "s": 3.15
+        },
+        {
+          "pantalla": "Paso 1 de 3",
+          "toque": "Elegir la causa",
+          "s": 2.65
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Elegir una acción",
+          "s": 2.65
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Siguiente",
+          "s": 1.3
+        },
+        {
+          "pantalla": "Paso 3 de 3",
+          "toque": "Registrar acción",
+          "s": 3.15
+        }
+      ]
+    },
+    {
+      "escenario": "Primera vez, lectura rápida",
+      "s": 72.3,
+      "cumple": true,
+      "detalle": [
+        {
+          "pantalla": "Inicio",
+          "toque": "Atender alerta",
+          "s": 12.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Confirmar recepción",
+          "s": 18.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Registrar acción correctiva",
+          "s": 4.5
+        },
+        {
+          "pantalla": "Paso 1 de 3",
+          "toque": "Elegir la causa",
+          "s": 10.0
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Elegir una acción",
+          "s": 11.5
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Siguiente",
+          "s": 1.3
+        },
+        {
+          "pantalla": "Paso 3 de 3",
+          "toque": "Registrar acción",
+          "s": 15.0
+        }
+      ]
+    },
+    {
+      "escenario": "Primera vez, lectura lenta",
+      "s": 102.3,
+      "cumple": false,
+      "detalle": [
+        {
+          "pantalla": "Inicio",
+          "toque": "Atender alerta",
+          "s": 17.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Confirmar recepción",
+          "s": 27.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Registrar acción correctiva",
+          "s": 4.5
+        },
+        {
+          "pantalla": "Paso 1 de 3",
+          "toque": "Elegir la causa",
+          "s": 14.0
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Elegir una acción",
+          "s": 16.5
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Siguiente",
+          "s": 1.3
+        },
+        {
+          "pantalla": "Paso 3 de 3",
+          "toque": "Registrar acción",
+          "s": 22.0
+        }
+      ]
+    },
+    {
+      "escenario": "Primera vez, lectura lenta y 2 errores",
+      "s": 118.3,
+      "cumple": false,
+      "detalle": [
+        {
+          "pantalla": "Inicio",
+          "toque": "Atender alerta",
+          "s": 17.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Confirmar recepción",
+          "s": 27.0
+        },
+        {
+          "pantalla": "Detalle de la alerta",
+          "toque": "Registrar acción correctiva",
+          "s": 4.5
+        },
+        {
+          "pantalla": "Paso 1 de 3",
+          "toque": "Elegir la causa",
+          "s": 14.0
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Elegir una acción",
+          "s": 16.5
+        },
+        {
+          "pantalla": "Paso 2 de 3",
+          "toque": "Siguiente",
+          "s": 1.3
+        },
+        {
+          "pantalla": "Paso 3 de 3",
+          "toque": "Registrar acción",
+          "s": 22.0
+        },
+        {
+          "pantalla": "Error",
+          "toque": "toque equivocado y Atrás (1)",
+          "s": 8.0
+        },
+        {
+          "pantalla": "Error",
+          "toque": "toque equivocado y Atrás (2)",
+          "s": 8.0
+        }
+      ]
+    }
+  ],
+  "nota": "Estimación por modelo KLM, no es una prueba con usuarios."
+}
