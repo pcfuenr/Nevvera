@@ -124,7 +124,7 @@ function vLogin() {
     '<button class="btn" onclick="entrar(document.getElementById(\'clave\').value)">Entrar</button>';
   if (S.salud && S.salud.demo) {
     h += '<h3 class="titulo" style="margin-top:28px">Modo demostración</h3><p class="mut">Claves de prueba. No usar en producción.</p>' +
-      [['Dueño', 'dueno-demo'], ['Encargado turno 1', 'encargado1-demo'], ['Encargado turno 2', 'encargado2-demo'], ['Solo lectura', 'lectura-demo']]
+      [['Dueño', 'dueno-demo'], ['Encargada de día', 'encargado1-demo'], ['Encargada de noche', 'encargado2-demo'], ['Solo lectura', 'lectura-demo']]
         .map(x => '<button class="btn sec" onclick="entrar(\'' + x[1] + '\')">' + x[0] + '</button>').join('');
   }
   return h + '</div>';

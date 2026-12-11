@@ -14,7 +14,7 @@ Solo se tratan datos de las personas que operan el sistema. No hay datos de clie
 | Correo | `usuario.correo` | Canal de aviso | Igual que el nombre | Igual que el nombre, luego se borra |
 | Teléfono personal | `usuario.telefono` | Canal WhatsApp | Consentimiento expreso (Art. 12) | Igual que el nombre, luego se borra. Sin consentimiento no se usa |
 | Consentimiento de WhatsApp y de SMS (uno por canal) | `usuario.consent_wa`, `usuario.consent_sms` y tabla `consentimiento` | Demostrar cuándo se otorgó y retiró | Obligación de demostrar el consentimiento | El historial no se borra (el E1 dice vigencia + 12 meses, ver brecha B6) |
-| Rol, local y turno | `membresia` | Control de acceso y a quién avisar | Contrato o interés legítimo | Se conserva marcada inactiva al revocar el acceso, para que la bitácora siga atribuyendo las acciones |
+| Rol, local y horario de cada encargado | `membresia` | Control de acceso y a quién avisar | Contrato o interés legítimo | Se conserva marcada inactiva al revocar el acceso, para que la bitácora siga atribuyendo las acciones |
 | Credenciales | `usuario.key_hash`, `usuario.totp_*`, `sesion_acceso` | Autenticar | Seguridad (Art. 14 quinquies) | La clave solo como hash. El secreto TOTP cifrado con una clave guardada fuera de la base. Las sesiones vencidas se borran a diario |
 | Intentos fallidos y bloqueo | `usuario.auth_fallos`, `usuario.auth_bloqueo` | Frenar adivinación de códigos | Seguridad | Se reinician al entrar bien |
 | Quién recibió y confirmó cada alerta, cuándo y en cuánto tiempo | `alerta.recibida_uid`, `rol_conf`, `t_conf_s`, `notificacion` | Evidencia ante una fiscalización (RSA) | Interés legítimo de acreditar el control | Sin borrado implementado (brecha B5) |

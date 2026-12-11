@@ -18,6 +18,7 @@ Cierra el pendiente A7. Antes, `migrar()` solo agregaba columnas que admiten nul
 | `0008_aviso_privacidad` | Agrega a `usuario` las columnas `privacidad_aceptada_ts` y `privacidad_version`, opcionales: quien no ha aceptado el aviso vigente lo ve al entrar y no puede usar el resto de la API. |
 | `0009_consentimiento_sms` | Agrega `usuario.consent_sms`, inicialmente desactivado para cuentas existentes; el historial queda en `consentimiento` con `canal = 'sms'`. |
 | `0010_reportes_emitidos` | Crea `reporte_emitido`: el SHA-256, el período y quién emitió cada reporte CSV, para que la verificación lo compare con lo emitido. |
+| `0011_horario_por_persona` | Cambia el turno 1 o 2 de cada membresía por un horario propio (`horario_desde` y `horario_hasta`, en minutos desde la medianoche): turno 1 pasa a 08:00 a 20:00 y turno 2 a 20:00 a 08:00, las franjas fijas que usaba `config.py`. Borra `turno`. La bajada vuelve a turno 1 si el horario incluye el mediodía y a 2 si no. |
 
 ## Qué casos están probados
 

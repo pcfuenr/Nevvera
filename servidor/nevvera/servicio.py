@@ -43,7 +43,7 @@ def fmt(x, d=1):
 # Personas y acceso
 
 class Acceso:
-    """Un usuario actuando dentro de un local. El local, el rol y el turno salen de su Membresía en ese local; el
+    """Un usuario actuando dentro de un local. El local, el rol y el horario salen de su Membresía en ese local; el
     resto (nombre, contacto, credenciales) se lee y se escribe en el Usuario."""
     __slots__ = ("usuario", "membresia")
 
@@ -53,7 +53,6 @@ class Acceso:
 
     local_id = property(lambda self: self.membresia.local_id)
     rol = property(lambda self: self.membresia.rol)
-    turno = property(lambda self: self.membresia.turno)
 
     def __getattr__(self, nombre):
         return getattr(self.usuario, nombre)
@@ -161,18 +160,34 @@ def ingerir(db, nodo, lecturas, ahora):
 
 # Notificaciones
 
-def turno_de(cfg, ts):
-    hora = datetime.fromtimestamp(ts, ZoneInfo(cfg.zona)).hour
-    return 1 if cfg.turno1_desde <= hora < cfg.turno1_hasta else 2
+def minuto_local(cfg, ts):
+    """Minutos desde la medianoche en la zona del local."""
+    t = datetime.fromtimestamp(ts, ZoneInfo(cfg.zona))
+    return t.hour * 60 + t.minute
+
+
+def de_turno(membresia, minuto):
+    """Si el encargado está en su horario a ese minuto del día. Un horario con desde > hasta cruza la medianoche."""
+    desde, hasta = membresia.horario_desde, membresia.horario_hasta
+    if desde is None or hasta is None:
+        return False
+    return desde <= minuto < hasta if desde < hasta else minuto >= desde or minuto < hasta
+
+
+def hhmm(minutos):
+    return None if minutos is None else f"{minutos // 60:02d}:{minutos % 60:02d}"
 
 
 def _destinatarios(db, cfg, equipo, ts, escalamiento):
+    """El aviso inicial va a los encargados que están en su horario (o al dueño si no hay ninguno). El
+    escalamiento va a los demás encargados al crearse la alerta y al dueño.
+    Para escalar, ts debe ser la creación de la alerta, aunque cambie el turno durante la espera."""
     usuarios = personas_del_local(db, equipo.local_id)
-    turno = turno_de(cfg, ts)
+    minuto = minuto_local(cfg, ts)
     if escalamiento:
-        elegidos = [u for u in usuarios if (u.rol == "encargado" and u.turno != turno) or u.rol == "dueno"]
+        elegidos = [u for u in usuarios if (u.rol == "encargado" and not de_turno(u.membresia, minuto)) or u.rol == "dueno"]
     else:
-        elegidos = [u for u in usuarios if u.rol == "encargado" and u.turno == turno]
+        elegidos = [u for u in usuarios if u.rol == "encargado" and de_turno(u.membresia, minuto)]
         if not elegidos:
             elegidos = [u for u in usuarios if u.rol == "dueno"]
     return elegidos
@@ -185,7 +200,7 @@ def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
     if tipo == "persistencia":
         texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
     envios = []
-    destinatarios = _destinatarios(db, cfg, equipo, ahora, tipo == "escalamiento")
+    destinatarios = _destinatarios(db, cfg, equipo, alerta.creada if tipo == "escalamiento" else ahora, tipo == "escalamiento")
     if tipo == "persistencia":
         destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
     for u in destinatarios:
@@ -675,7 +690,7 @@ def alerta_detalle(db, cfg, a, ahora):
     d["avisos"] = list(avisos.values())
     d["escala_ts"] = a.creada + cfg.escalamiento_min * 60
     pendiente = a.estado == "abierta" and a.recibida_ts is None and a.escalada_ts is None
-    d["escala_a"] = [u.nombre for u in _destinatarios(db, cfg, eq, d["escala_ts"], True)] if pendiente else []
+    d["escala_a"] = [u.nombre for u in _destinatarios(db, cfg, eq, a.creada, True)] if pendiente else []
     u = db.get(Usuario, a.recibida_uid) if a.recibida_uid else None
     d["recibida_por"] = f"{u.nombre} ({rol_texto(db, u.id, eq.local_id)})" if u else None
     return d

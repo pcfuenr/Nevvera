@@ -86,12 +86,35 @@ class ElegirLocalIn(BaseModel):
     local_id: int
 
 
+HORA = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+def minutos(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def horario_valido(desde, hasta):
+    """Minutos de inicio y fin del horario de un encargado, o 422 si falta o no tiene duración."""
+    if desde is None or hasta is None:
+        raise HTTPException(422, "Indique el horario del encargado (desde y hasta)")
+    if desde == hasta:
+        raise HTTPException(422, "El horario debe empezar y terminar a distinta hora")
+    return minutos(desde), minutos(hasta)
+
+
 class MiembroIn(BaseModel):
     nombre: str = Field(min_length=1, max_length=60)
     rol: Literal['encargado', 'lectura']           # un dueño nuevo se agrega con python -m nevvera.seed, no desde el panel
-    turno: Literal[1, 2] | None = None
+    horario_desde: str | None = Field(None, pattern=HORA)     # solo para encargados, "HH:MM" en hora local
+    horario_hasta: str | None = Field(None, pattern=HORA)     # si es menor que desde, cruza la medianoche
     correo: str | None = Field(None, max_length=120)
     telefono: str | None = Field(None, max_length=32)
+
+
+class HorarioIn(BaseModel):
+    horario_desde: str = Field(pattern=HORA)
+    horario_hasta: str = Field(pattern=HORA)
 
 
 class CodigoIn(BaseModel):
@@ -845,9 +868,11 @@ def crear_app(cfg=None, reloj=time.time):
                     "resuelta_ts": solicitud.resuelta_ts, "motivo_rechazo": solicitud.motivo_rechazo}
 
     def miembro_dict(m, persona):
+        minuto = servicio.minuto_local(cfg, int(app.state.reloj()))
         return {"id": m.id, "nombre": persona.nombre, "rol": m.rol, "rol_texto": servicio.ROLES_TXT[m.rol],
-                "turno": m.turno, "activa": m.activa, "desde": m.desde, "hasta": m.hasta,
-                "telefono": persona.telefono}
+                "horario_desde": servicio.hhmm(m.horario_desde), "horario_hasta": servicio.hhmm(m.horario_hasta),
+                "de_turno": m.activa and m.rol == "encargado" and servicio.de_turno(m, minuto),
+                "activa": m.activa, "desde": m.desde, "hasta": m.hasta, "telefono": persona.telefono}
 
     @app.get("/api/miembros")
     def miembros(request: Request):
@@ -867,8 +892,8 @@ def crear_app(cfg=None, reloj=time.time):
             nombre = datos.nombre.strip()
             if not nombre:
                 raise HTTPException(422, "Indique el nombre")
-            if datos.rol == "encargado" and datos.turno is None:
-                raise HTTPException(422, "Indique el turno del encargado")
+            desde_h, hasta_h = (horario_valido(datos.horario_desde, datos.horario_hasta) if datos.rol == "encargado"
+                                else (None, None))
             clave = secrets.token_urlsafe(24)
             telefono = normalizar_telefono(datos.telefono)
             persona = Usuario(nombre=nombre, correo=(datos.correo or "").strip() or None,
@@ -877,7 +902,7 @@ def crear_app(cfg=None, reloj=time.time):
             db.add(persona)
             db.flush()
             m = Membresia(usuario_id=persona.id, local_id=u.local_id, rol=datos.rol,
-                          turno=datos.turno if datos.rol == "encargado" else None, activa=True, desde=ahora)
+                          horario_desde=desde_h, horario_hasta=hasta_h, activa=True, desde=ahora)
             db.add(m)
             db.flush()
             # La bitácora no se puede editar: cita a la persona por número y no por nombre, así su nombre se puede
@@ -885,6 +910,21 @@ def crear_app(cfg=None, reloj=time.time):
             servicio.registrar(db, "Acceso", f"Acceso otorgado a la persona N.º {persona.id} ({servicio.ROLES_TXT[m.rol]})",
                                servicio.actor_usuario(u), ahora, u.local_id)
             return {**miembro_dict(m, persona), "clave": clave}
+
+    @app.put("/api/miembros/{membresia_id}/horario")
+    def cambiar_horario(membresia_id: int, datos: HorarioIn, request: Request):
+        """El dueño fija el horario de un encargado: recibe los avisos en su horario y los escalamientos fuera de él."""
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            m = db.get(Membresia, membresia_id)
+            if not m or m.local_id != u.local_id or not m.activa:
+                raise HTTPException(404, "Persona no encontrada")
+            if m.rol != "encargado":
+                raise HTTPException(422, "Solo los encargados tienen horario")
+            m.horario_desde, m.horario_hasta = horario_valido(datos.horario_desde, datos.horario_hasta)
+            servicio.registrar(db, "Configuración", f"Horario de la persona N.º {m.usuario_id}: de {datos.horario_desde} "
+                               f"a {datos.horario_hasta}", servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+            return miembro_dict(m, db.get(Usuario, m.usuario_id))
 
     @app.post("/api/miembros/{membresia_id}/revocar")
     def revocar_miembro(membresia_id: int, request: Request):

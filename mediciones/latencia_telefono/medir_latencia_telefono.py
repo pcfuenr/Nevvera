@@ -64,13 +64,14 @@ def sembrar_local(url, telefono, muestras):
         loc = Local(nombre="Local medición latencia")
         db.add(loc)
         db.flush()
-        for turno, clave in ((1, CLAVE), (2, CLAVE + "-t2")):
-            u = Usuario(nombre=f"Encargado T{turno}", correo=f"med{turno}@ejemplo.cl", telefono=tel,
+        for etiqueta, h_desde, h_hasta, clave in (("T1", 8 * 60, 20 * 60, CLAVE), ("T2", 20 * 60, 8 * 60, CLAVE + "-t2")):
+            u = Usuario(nombre=f"Encargado {etiqueta}", correo=f"med{etiqueta.lower()}@ejemplo.cl", telefono=tel,
                         consent_wa=True, consent_sms=True, key_hash=sha(clave),
                         privacidad_aceptada_ts=ahora, privacidad_version="1.0")
             db.add(u)
             db.flush()
-            db.add(Membresia(usuario_id=u.id, local_id=loc.id, rol="encargado", turno=turno, activa=True, desde=ahora))
+            db.add(Membresia(usuario_id=u.id, local_id=loc.id, rol="encargado",
+                             horario_desde=h_desde, horario_hasta=h_hasta, activa=True, desde=ahora))
             db.add_all([Consentimiento(usuario_id=u.id, canal=c, otorgado=True, ts=ahora) for c in ("sms", "whatsapp")])
         for k in range(1, muestras + 1):
             eq = Equipo(local_id=loc.id, nombre=f"Equipo {k}", tipo="vitrina", limite_c=5.0, tolerancia_min=15)

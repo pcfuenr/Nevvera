@@ -5,7 +5,7 @@ Notificación, Evento de auditoría, Consentimiento y Solicitud de derecho. Lín
 del Equipo. Disponibilidad y Reporte quedan para después.
 
 Usuario guarda a la persona (nombre, contacto, credenciales). Membresía guarda en qué local trabaja, con qué rol y
-en qué turno: Usuario 1:N Membresía N:1 Local. Así una persona puede estar en más de un local y perder el acceso a
+en qué horario: Usuario 1:N Membresía N:1 Local. Así una persona puede estar en más de un local y perder el acceso a
 uno sin borrar su historial en la bitácora.
 
 El esquema de la base lo crean y cambian las migraciones de nevvera/migraciones (Alembic). Si se cambia una tabla
@@ -93,7 +93,10 @@ class Membresia(Base):
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
     local_id: Mapped[int] = mapped_column(ForeignKey("local.id"), index=True)
     rol: Mapped[str] = mapped_column(String(12))            # dueno, encargado o lectura
-    turno: Mapped[int] = mapped_column(Integer, nullable=True)
+    # Horario del encargado en minutos desde la medianoche, hora local. Si desde > hasta cruza la medianoche
+    # (por ejemplo 20:00 a 08:00). Recibe los avisos iniciales en su horario y los escalamientos fuera de él.
+    horario_desde: Mapped[int] = mapped_column(Integer, nullable=True)
+    horario_hasta: Mapped[int] = mapped_column(Integer, nullable=True)
     activa: Mapped[bool] = mapped_column(Boolean, default=True)
     desde: Mapped[int] = mapped_column(BigInteger)
     hasta: Mapped[int] = mapped_column(BigInteger, nullable=True)

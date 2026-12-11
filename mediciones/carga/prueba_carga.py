@@ -63,11 +63,12 @@ def vaciar(eng):
             c.execute(text("DROP TABLE IF EXISTS alembic_version"))
 
 
-def persona(db, local_id, nombre, correo, telefono, turno, clave, ahora):
+def persona(db, local_id, nombre, correo, telefono, horario_desde, horario_hasta, clave, ahora):
     u = Usuario(nombre=nombre, correo=correo, telefono=telefono, consent_wa=telefono is not None, key_hash=sha(clave))
     db.add(u)
     db.flush()
-    db.add(Membresia(usuario_id=u.id, local_id=local_id, rol="encargado", turno=turno, activa=True, desde=ahora))
+    db.add(Membresia(usuario_id=u.id, local_id=local_id, rol="encargado",
+                     horario_desde=horario_desde, horario_hasta=horario_hasta, activa=True, desde=ahora))
 
 
 def sembrar(url):
@@ -83,9 +84,9 @@ def sembrar(url):
             db.add(loc)
             db.flush()
             persona(db, loc.id, f"Encargado {n_local}", f"e{n_local}@ejemplo.cl",
-                    f"+5690000{n_local:04d}", 1, f"clave{n_local}", ahora)
+                    f"+5690000{n_local:04d}", 8 * 60, 20 * 60, f"clave{n_local}", ahora)
             persona(db, loc.id, f"Encargado B{n_local}", f"b{n_local}@ejemplo.cl",
-                    None, 2, f"claveb{n_local}", ahora)
+                    None, 20 * 60, 8 * 60, f"claveb{n_local}", ahora)
             for e in range(NODOS_POR_LOCAL):
                 n += 1
                 eq = Equipo(local_id=loc.id, nombre=f"Equipo {n}", tipo="vitrina", limite_c=5.0)
@@ -96,8 +97,8 @@ def sembrar(url):
         loc = Local(nombre="Local C")
         db.add(loc)
         db.flush()
-        persona(db, loc.id, "Encargado C", "c@ejemplo.cl", "+56900009999", 1, CLAVE_C, ahora)
-        persona(db, loc.id, "Encargado C2", "c2@ejemplo.cl", None, 2, "clavec2", ahora)
+        persona(db, loc.id, "Encargado C", "c@ejemplo.cl", "+56900009999", 8 * 60, 20 * 60, CLAVE_C, ahora)
+        persona(db, loc.id, "Encargado C2", "c2@ejemplo.cl", None, 20 * 60, 8 * 60, "clavec2", ahora)
         for k in range(1, NODOS_C + 1):
             eq = Equipo(local_id=loc.id, nombre=f"Equipo C{k}", tipo="vitrina", limite_c=5.0)
             db.add(eq)
