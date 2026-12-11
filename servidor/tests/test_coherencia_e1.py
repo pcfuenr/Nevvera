@@ -1,7 +1,7 @@
 import pytest
 import pyotp
 from sqlalchemy import select
-from nevvera.modelos import Alerta, Evento, Membresia, Usuario, Nodo, Equipo
+from nevvera.modelos import Alerta, Membresia, Usuario, Nodo, Equipo
 from nevvera import servicio
 from tests.test_alertas import crear_excursion, tick
 
@@ -34,7 +34,9 @@ def test_deriva_no_se_borra_al_registrar_accion(env, monkeypatch):
     env.enviar(3, env.t, env.t, lambda _: 3)
     with env.db() as db:
         a = Alerta(equipo_id=3, tipo='deriva', creada=env.t-4*3600, mensaje='Deriva')
-        db.add(a); db.commit(); aid = a.id
+        db.add(a)
+        db.commit()
+        aid = a.id
     r = env.c.post(f'/api/alertas/{aid}/confirmar', headers=env.usuario(),
                    json={'causa':'Puerta mal cerrada', 'acciones':['Cerré la puerta']})
     assert r.json()['estado'] == 'abierta'

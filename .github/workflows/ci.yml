@@ -16,6 +16,9 @@ jobs:
           cache: pip
           cache-dependency-path: servidor/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      - name: Ruff
+        working-directory: .
+        run: python -m ruff check --target-version py312 --output-format github .
       - run: python -m pytest -q --cov=nevvera --cov-report=term-missing --cov-fail-under=85
 
   servidor-postgres:

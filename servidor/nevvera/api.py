@@ -363,9 +363,9 @@ def crear_app(cfg=None, reloj=time.time):
         ahora = int(app.state.reloj())
         with escribir() as db:
             nodo = nodo_de(db, request)
-            if any(l.ts > ahora + cfg.desfase_max_s for l in lote.lecturas):
+            if any(lectura.ts > ahora + cfg.desfase_max_s for lectura in lote.lecturas):
                 raise HTTPException(422, "Hay lecturas con hora en el futuro")
-            aceptadas, duplicadas = servicio.ingerir(db, nodo, [l.model_dump() for l in lote.lecturas], ahora)
+            aceptadas, duplicadas = servicio.ingerir(db, nodo, [lectura.model_dump() for lectura in lote.lecturas], ahora)
             equipo = db.get(Equipo, nodo.equipo_id)
             nuevas = servicio.evaluar(db, cfg, canales, equipo, ahora)
             ids = [a.id for a in nuevas]
@@ -910,7 +910,7 @@ def crear_app(cfg=None, reloj=time.time):
                 return []
             with open(cfg.outbox, encoding="utf-8") as f:
                 import json
-                return [json.loads(l) for l in f.readlines()[-40:]][::-1]
+                return [json.loads(linea) for linea in f.readlines()[-40:]][::-1]
 
     if os.path.isdir(ESTATICOS):
         app.mount("/", PanelEstatico(directory=ESTATICOS, html=True), name="panel")

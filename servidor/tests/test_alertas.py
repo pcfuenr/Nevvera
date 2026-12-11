@@ -3,7 +3,7 @@ import random
 
 from sqlalchemy import select
 
-from nevvera.modelos import Alerta, Evento, Notificacion
+from nevvera.modelos import Evento, Notificacion
 from tests.conftest import Entorno, T0
 
 

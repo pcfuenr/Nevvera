@@ -34,7 +34,7 @@ def test_el_dueno_crea_un_local_y_recibe_membresia_de_dueno(env):
     local_id = r.json()["id"]
     yo = env.c.get("/api/yo", headers=headers).json()
     assert yo["local"] == "Panadería La Plaza" and yo["local_id"] == local_id
-    assert {l["nombre"]: l["rol_texto"] for l in yo["locales"]} == {
+    assert {local["nombre"]: local["rol_texto"] for local in yo["locales"]} == {
         "Carnicería El Roble, Concepción": "Dueño", "Panadería La Plaza": "Dueño"}
     bitacora = env.c.get("/api/bitacora", headers=headers).json()
     assert [evento["texto"] for evento in bitacora[:2]] == [
@@ -123,7 +123,7 @@ def test_quien_trabaja_en_dos_locales_elige_uno_y_cada_uno_tiene_su_rol(env):
     t1 = env.c.post("/api/auth/sesion", json={"clave": "encargado1-demo"}).json()["token"]
     yo = env.c.get("/api/yo", headers={"x-api-key": t1}).json()
     assert yo["local"] == "Carnicería El Roble, Concepción" and yo["rol"] == "encargado"
-    assert {l["nombre"] for l in yo["locales"]} == {"Carnicería El Roble, Concepción", "Pescadería La Caleta"}
+    assert {local["nombre"] for local in yo["locales"]} == {"Carnicería El Roble, Concepción", "Pescadería La Caleta"}
 
     t2 = env.c.post("/api/auth/sesion", json={"clave": "encargado1-demo", "local_id": otro}).json()["token"]
     h2 = {"x-api-key": t2}

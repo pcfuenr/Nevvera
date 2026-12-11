@@ -128,20 +128,21 @@ def _insert_ignorar(db, tabla):
 def ingerir(db, nodo, lecturas, ahora):
     """Guarda las lecturas nuevas. Una lectura repetida (mismo nodo y seq) se ignora. Devuelve (aceptadas, duplicadas)."""
     nodo.ultimo_contacto = ahora
-    por_seq = {l["seq"]: l for l in lecturas}
+    por_seq = {lectura["seq"]: lectura for lectura in lecturas}
     seqs = list(por_seq)
     existentes = set()
     for i in range(0, len(seqs), 500):
         existentes.update(db.scalars(select(Lectura.seq).where(Lectura.nodo_id == nodo.id,
                                                               Lectura.seq.in_(seqs[i:i + 500]))))
-    nuevas = [l for s, l in por_seq.items() if s not in existentes]
+    nuevas = [lectura for seq, lectura in por_seq.items() if seq not in existentes]
     if nuevas:
         db.execute(_insert_ignorar(db, Lectura.__table__),
-                   [{"nodo_id": nodo.id, "seq": l["seq"], "ts": l["ts"], "temp": l["temp_c"]} for l in nuevas])
+                   [{"nodo_id": nodo.id, "seq": lectura["seq"], "ts": lectura["ts"], "temp": lectura["temp_c"]}
+                    for lectura in nuevas])
         acum = defaultdict(lambda: [0.0, 0])
-        for l in nuevas:
-            a = acum[l["ts"] // 3600]
-            a[0] += l["temp_c"]
+        for lectura in nuevas:
+            a = acum[lectura["ts"] // 3600]
+            a[0] += lectura["temp_c"]
             a[1] += 1
         for hora, (suma, n) in acum.items():
             fila = db.get(MediaHoraria, (nodo.equipo_id, hora))
@@ -150,7 +151,7 @@ def ingerir(db, nodo, lecturas, ahora):
                 fila.n += n
             else:
                 db.add(MediaHoraria(equipo_id=nodo.equipo_id, hora=hora, suma=suma, n=n))
-        mx = max(l["ts"] for l in nuevas)
+        mx = max(lectura["ts"] for lectura in nuevas)
         if nodo.ultima_ts is None or mx > nodo.ultima_ts:
             nodo.ultima_ts = mx
     db.flush()

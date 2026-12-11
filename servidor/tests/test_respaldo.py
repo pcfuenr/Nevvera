@@ -3,7 +3,6 @@ rotación, y restauración completa con la bitácora íntegra en SQLite y, si ha
 import io
 import os
 import shutil
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, text

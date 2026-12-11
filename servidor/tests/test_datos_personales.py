@@ -312,7 +312,7 @@ def test_la_retencion_borra_lecturas_de_mas_de_12_meses_y_deja_la_media_horaria(
         db.flush()
         assert servicio.retencion(db, env.cfg, T0) == 1
     with env.db() as db:
-        assert [l.seq for l in db.scalars(select(Lectura))] == [2]
+        assert [lectura.seq for lectura in db.scalars(select(Lectura))] == [2]
         assert db.get(MediaHoraria, (1, vieja // 3600)) is not None
         assert db.get(SesionAcceso, "x" * 64) is None
         assert any("Retención" in e.texto for e in db.scalars(select(Evento)))
