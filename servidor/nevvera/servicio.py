@@ -605,6 +605,10 @@ def _cerrar_alertas(db, equipo, motivo, ahora):
                   "Sistema", ahora, equipo.local_id)
 
 
+def tiene_alerta_abierta(db, equipo):
+    return db.scalars(select(Alerta.id).where(Alerta.equipo_id == equipo.id, Alerta.estado == "abierta")).first() is not None
+
+
 def pausar(db, equipo, usuario, ahora):
     """Deja de vigilar el equipo (RF-3). Sus lecturas se siguen guardando. Repetirlo no cambia nada."""
     if equipo.pausado_ts is not None:
