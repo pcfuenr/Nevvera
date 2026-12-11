@@ -52,14 +52,18 @@ def test_tokens_reales_desde_archivo(tmp_path):
 
 def test_el_simulador_normal_no_da_deriva_cada_dia():
     """El ciclo diario de ±0,12 °C del simulador daba una deriva falsa casi cada día (D12): 21 en 10 días
-    con los 4 equipos. Ahora queda en el orden del CUSUM con ruido independiente, del orden de 1 o 2 al mes."""
+    con los 4 equipos. Con la configuración de producción (h 2,5 y filtro de pendiente) queda en menos de una
+    por semana y local; con h 2,5 o 3,0 sin el filtro volvían a ser casi diarias."""
     from nevvera import deteccion
+    from nevvera.config import Config
+    cfg = Config()
     t0 = 1_763_000_000 // 3600 * 3600
     falsas = 0
     for i in range(1, 5):
         medias = [sum(sim.temperatura(i, t0 + h * 3600 + k * 30, 0, "normal") for k in range(120)) / 120
                   for h in range(10 * 24)]
         desde = 72
-        while (r := deteccion.cusum_serie(medias, 72, desde=desde))["primera"] is not None:
+        while (r := deteccion.cusum_serie(medias, 72, cfg.k, cfg.h, desde, cfg.pendiente_min,
+                                          cfg.ventana_pendiente))["primera"] is not None:
             falsas, desde = falsas + 1, r["primera"] + 1
-    assert falsas <= 4
+    assert falsas <= 2

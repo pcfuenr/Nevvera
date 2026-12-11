@@ -1,7 +1,10 @@
 """Configuración del MVP de Nevvera. Cada valor se puede cambiar con una variable de entorno.
 
 La alerta de silencio tiene un umbral menor a 5min para dejar margen al vigilante (RNF-D-3).
-Escalamiento a los 10min, línea base de 3 días (72 horas), CUSUM con k de 0,5 y h de 4,77.
+Escalamiento a los 10min, línea base de 3 días (72 horas), CUSUM con k de 0,5. La deriva usa h de 2,5
+y exige que las medias suban al menos 0,01 °C por hora en 24 horas: con h 4,77 solo el 62,7 % de las derivas
+simuladas avisaba con 24 h o más, y bajar h sin el filtro de pendiente daba derivas falsas a diario
+(ver mediciones/poc1_deteccion).
 """
 import os
 from dataclasses import dataclass
@@ -26,7 +29,9 @@ class Config:
     base_horas: int = 72
     min_lecturas_hora: int = 20        # una hora con menos lecturas no cuenta para CUSUM
     k: float = 0.5
-    h: float = 4.77
+    h: float = 2.5
+    pendiente_min: float = 0.01        # °C por hora; la deriva solo se avisa si la temperatura sube a este ritmo
+    ventana_pendiente: int = 24        # horas en que se mide esa pendiente
     retencion_dias: int = 365          # las lecturas se borran a los 12 meses, queda la media horaria
     baja_dias: int = 30                # una persona sin acceso a ningún local se seudonimiza a los 30 días (E1 §5.3)
     desfase_max_s: int = 300           # adelanto máximo del reloj del nodo. Más adelanto se rechaza (422)
@@ -48,6 +53,9 @@ class Config:
         c.watchdog_segundos = int(os.getenv("NEVVERA_WATCHDOG_S", c.watchdog_segundos))
         c.silencio_min = max(1, int(os.getenv("NEVVERA_SILENCIO_MIN", c.silencio_min)))
         c.base_horas = int(os.getenv("NEVVERA_BASE_HORAS", c.base_horas))
+        c.k = float(os.getenv("NEVVERA_CUSUM_K", c.k))
+        c.h = float(os.getenv("NEVVERA_CUSUM_H", c.h))
+        c.pendiente_min = float(os.getenv("NEVVERA_DERIVA_PENDIENTE", c.pendiente_min))
         c.recuperacion_min = max(1, int(os.getenv("NEVVERA_RECUPERACION_MIN", c.recuperacion_min)))
         c.persistencia_min = max(1, int(os.getenv("NEVVERA_PERSISTENCIA_MIN", c.persistencia_min)))
         c.retencion_dias = max(1, int(os.getenv("NEVVERA_RETENCION_DIAS", c.retencion_dias)))

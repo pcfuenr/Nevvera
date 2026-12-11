@@ -425,7 +425,8 @@ def cusum_equipo(db, cfg, equipo, ahora):
     horas, medias = medias_cerradas(db, cfg, equipo.id, ahora)
     inicio = inicio_cusum(db, equipo)
     desde = next((i for i, hh in enumerate(horas) if hh >= inicio), len(horas))
-    return horas, medias, deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde)
+    return horas, medias, deteccion.cusum_serie(medias, cfg.base_horas, cfg.k, cfg.h, desde,
+                                                cfg.pendiente_min, cfg.ventana_pendiente)
 
 
 def ventana_ritmo(res):
