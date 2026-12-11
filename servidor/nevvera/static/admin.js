@@ -111,23 +111,35 @@ function administracionHtml(e) {
     '<label for="nuevo-tipo" class="mut">Tipo</label><select id="nuevo-tipo" class="campo" onchange="document.getElementById(\'nueva-regla\').innerHTML=camposRegla(\'nuevo\',this.value,this.value===\'congelador\'?-18:5,15)"><option value="camara">Cámara refrigerada</option><option value="vitrina">Vitrina refrigerada</option><option value="congelador">Congelador</option></select>' +
     '<div id="nueva-regla">' + camposRegla('nuevo','camara',5,15) + '</div>' +
     '<button class="btn" onclick="crearEquipo()">Crear equipo y credencial del nodo</button></details>' +
-    (S.nuevoNodo ? '<section class="card"><h2 class="titulo">Configurar el nodo del equipo #'+S.nuevoNodo.id+'</h2><p class="mut">Copia esta credencial en TOKEN_NODO del firmware. Solo se entrega una vez; al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Credencial del nuevo nodo" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar credencial</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
+    (S.nuevoNodo ? '<section id="credencial-nodo" class="card"><h2 class="titulo">Configurar el nodo de ' + esc(S.nuevoNodo.nombre || ('equipo #' + S.nuevoNodo.id)) + '</h2><p class="mut">Copia esta credencial en TOKEN_NODO del firmware. Solo se entrega una vez; al cerrar sesión deja de estar visible.</p><input class="campo" type="password" readonly aria-label="Credencial del nuevo nodo" value="'+esc(S.nuevoNodo.token_nodo)+'"><button class="btn sm sec" onclick="copiarTokenNodo()">Copiar credencial</button><button class="btn sm sec" onclick="S.nuevoNodo=null;render()">Ya la guardé</button></section>' : '');
 }
 async function copiarTokenNodo(){try{await navigator.clipboard.writeText(S.nuevoNodo.token_nodo);toast('Credencial copiada');}catch(e){toast('Selecciona y copia la credencial desde el campo.');}}
 async function guardarLocal(){try{await api('/local',{method:'PUT',body:JSON.stringify({nombre:document.getElementById('nombre-local').value})});await refrescar();render();toast('Nombre actualizado');}catch(e){toast(e.message);}}
 async function crearLocal(){if(!camposValidos('nuevo-local-nombre'))return;try{await api('/locales',{method:'POST',body:JSON.stringify({nombre:document.getElementById('nuevo-local-nombre').value})});S.yo=await api('/yo');await refrescar();render();toast('Local creado y seleccionado');}catch(e){toast(e.message);}}
 async function crearEquipo(){if(!camposValidos('nuevo-nombre','nuevo-lim','nuevo-tol'))return;try{S.nuevoNodo=await api('/equipos',{method:'POST',body:JSON.stringify({...reglaForm('nuevo'),nombre:document.getElementById('nuevo-nombre').value,tipo:document.getElementById('nuevo-tipo').value})});await refrescar();render();toast('Equipo creado. Configura su nodo con la credencial.');}catch(e){toast(e.message);}}
 async function guardarRegla(id){if(!camposValidos('eq-'+id+'-lim','eq-'+id+'-tol'))return;try{await api('/equipos/'+id+'/regla',{method:'PUT',body:JSON.stringify(reglaForm('eq-'+id))});await refrescar();render();toast('Regla guardada');}catch(e){toast(e.message);}}
-// Dueño y encargado pueden pausar y reanudar; eliminar y cambiar la regla son solo del dueño.
+// Dueño y encargado pueden pausar y reanudar; rotar token, eliminar y cambiar la regla son solo del dueño.
 const botonPausa = q => q.pausado ? '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'reanudar\')">Reanudar</button>'
   : '<button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'pausar\')">Pausar</button>';
 const textoPausa = q => '<p class="mut">' + (q.pausado ? 'En pausa: guarda las lecturas, pero no avisa.' : 'En pausa no avisa, aunque la temperatura suba o el nodo se desconecte.') + '</p>';
 function accionesEquipo(q) {
-  return ' ' + botonPausa(q) + ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' + textoPausa(q);
+  return ' ' + botonPausa(q) + ' <button class="btn sm sec" onclick="rotarTokenNodo(' + q.id + ')">Rotar token</button>' +
+    ' <button class="btn sm sec" onclick="cambiarEquipo(' + q.id + ',\'eliminar\')">Eliminar</button>' + textoPausa(q);
 }
 function pausaEncargado(e) {
   return e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + (q.pausado ? ' · <span class="mut">en pausa</span>' : '') + '</span>' + botonPausa(q) + '</div>').join('') +
     '<p class="mut">Pause un equipo durante una limpieza o una mantención: guarda las lecturas, pero no avisa hasta reanudarlo. Queda en la bitácora. Un equipo con una alerta abierta solo lo puede pausar el dueño.</p>';
+}
+async function rotarTokenNodo(id) {
+  const q = eqDe(id);
+  if (!q) { render(); toast('Ese equipo ya no está en el local'); return; }
+  if (!confirm('¿Rotar la credencial del nodo de ' + q.nombre + '? El token anterior dejará de funcionar de inmediato y deberás cargar el nuevo en el nodo.')) return;
+  try {
+    S.nuevoNodo = await api('/equipos/' + id + '/rotar-token', {method: 'POST'});
+    await refrescar(); await render();
+    document.getElementById('credencial-nodo')?.scrollIntoView({behavior: 'smooth', block: 'nearest'});
+    toast('Token rotado. Copia la nueva credencial en el nodo.');
+  } catch (e) { toast(e.message); }
 }
 async function cambiarEquipo(id, accion) {
   const q = eqDe(id);

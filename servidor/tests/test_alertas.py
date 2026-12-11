@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from nevvera.modelos import Evento, Notificacion
+from nevvera.modelos import Alerta, Evento, Notificacion
 from tests.conftest import Entorno, T0
 
 
@@ -19,7 +19,9 @@ def crear_excursion(env, equipo=3):
 
 
 def tick(env):
-    return env.c.post("/api/dev/tick", json={}).json()
+    r = env.c.post("/api/dev/tick", json={}).json()
+    env.esperar_avisos()
+    return r
 
 
 def test_excursion_alerta_recien_a_los_15min(env):
@@ -65,7 +67,7 @@ def test_sms_requiere_su_propio_consentimiento_y_se_puede_retirar(tmp_path, monk
     assert env.c.post("/api/consentimiento", json={"sms": False}, headers=h).status_code == 200
     crear_excursion(env, equipo=1)
     assert sum(m["canal"] == "sms" for m in env.outbox()) == 1
-    env.app.state.engine.dispose()
+    env.cerrar()
 
 
 def test_una_sola_alerta_por_episodio(env):
@@ -86,6 +88,7 @@ def test_si_los_canales_fallan_la_alerta_igual_se_crea_y_se_registra(tmp_path):
         assert all(n.estado == "error" for n in db.scalars(select(Notificacion)))
         assert any("Falló el envío" in e.texto for e in db.scalars(select(Evento)))
     assert env.estado()["alertas_abiertas"][0]["tipo"] == "excursion"
+    env.cerrar()
 
 
 def test_silencio_de_un_nodo_alerta_a_los_4min_sin_duplicar(env):
@@ -309,3 +312,63 @@ def test_tolerancia_cero_alerta_con_la_primera_lectura_sobre_el_limite(env):
     env.t = T0 + 30
     r = env.enviar(3, T0 + 30, T0 + 30, lambda ts: 7.5)
     assert len(r["alertas_nuevas"]) == 1
+
+
+def test_avisos_en_segundo_plano_no_pierden_notificaciones_en_rafaga(env):
+    """Varias alertas disparadas seguidas sin esperar entre sí registran todas sus notificaciones y mantienen la bitácora íntegra."""
+    for equipo in (1, 3, 4):
+        env.enviar(equipo, T0 - 3600, T0 - 30, lambda ts: 3.2, esperar=False)
+    env.t = T0 + 16 * 60
+    creadas = []
+    for equipo in (1, 3, 4):
+        r = env.enviar(equipo, T0, T0 + 16 * 60, lambda ts: 7.5, esperar=False)
+        creadas += r["alertas_nuevas"]
+    assert len(creadas) == 3
+    env.esperar_avisos()
+    assert len(env.outbox()) == 6
+    with env.db() as db:
+        notis = db.scalars(select(Notificacion)).all()
+        assert len(notis) == 6 and {n.alerta_id for n in notis} == set(creadas)
+        assert all(n.estado == "ok" for n in notis)
+    assert env.c.get("/api/bitacora/verificar", headers=env.usuario()).json()["integra"] is True
+
+
+def test_al_arrancar_reenvia_alertas_abiertas_sin_notificacion(tmp_path):
+    """Si el proceso cae tras guardar una alerta y antes de enviarla, al arrancar reenvía solo las pendientes."""
+    url, outbox = f"sqlite:///{tmp_path / 'reinicio.db'}", str(tmp_path / "outbox.jsonl")
+    env1 = Entorno(tmp_path, url=url, outbox=outbox)
+    ya_avisada = crear_excursion(env1, equipo=1)
+    antes = len(env1.outbox())
+    with env1.db() as db:
+        huerfana = Alerta(equipo_id=3, tipo="excursion", estado="abierta", creada=T0 + 960,
+                          mensaje="Vitrina de carnes lleva 16min sobre 5°C. Ahora marca 7,5°C.")
+        cerrada = Alerta(equipo_id=4, tipo="excursion", estado="resuelta", creada=T0 + 960,
+                         resuelta_ts=T0 + 1300, mensaje="Ya resuelta.")
+        db.add_all([huerfana, cerrada])
+        db.commit()
+        huerfana_id, cerrada_id = huerfana.id, cerrada.id
+    env1.cerrar()
+
+    env2 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env2.esperar_avisos()
+        nuevos = env2.outbox()[antes:]
+        assert len(nuevos) == 2 and all("Vitrina de carnes" in m["texto"] for m in nuevos)
+        with env2.db() as db:
+            por_alerta = {}
+            for n in db.scalars(select(Notificacion)):
+                por_alerta.setdefault(n.alerta_id, []).append(n.estado)
+            assert por_alerta[ya_avisada] == ["ok", "ok"]
+            assert por_alerta[huerfana_id] == ["ok", "ok"]
+            assert cerrada_id not in por_alerta
+        assert env2.c.get("/api/bitacora/verificar", headers=env2.usuario()).json()["integra"] is True
+    finally:
+        env2.cerrar()
+
+    # Un segundo reinicio no duplica el aviso porque ya tiene Notificacion registrada.
+    env3 = Entorno(tmp_path, url=url, outbox=outbox)
+    try:
+        env3.esperar_avisos()
+        assert len(env3.outbox()) == antes + 2
+    finally:
+        env3.cerrar()
