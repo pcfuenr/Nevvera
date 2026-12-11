@@ -247,9 +247,9 @@ def _crear_alerta(db, cfg, canales, equipo, tipo, mensaje, ahora):
 
 
 def reciente(cfg, ts, ahora):
-    """La lectura es de los últimos minutos de silencio. Acepta el adelanto de reloj que también acepta la API,
+    """La lectura está dentro del plazo de vigencia. Acepta el adelanto de reloj que también acepta la API,
     así un nodo con el reloj unos segundos adelantado sigue alertando (defecto D7)."""
-    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.silencio_min * 60
+    return ts is not None and -cfg.desfase_max_s <= ahora - ts < cfg.vigencia_lectura_min * 60
 
 
 def cerrar_silencio_recuperado(db, cfg, nodo, ahora):
@@ -592,8 +592,8 @@ def estado_equipos(db, cfg, local_id, ahora):
                        "temp": ult[1] if ult else None, "ts": ult[0] if ult else None, "estado": estado,
                        "alerta_id": alerta.id if alerta else None, "accion_ts": alerta.accion_ts if alerta else None, "ultima_hace_s": hace,
                        "tipo": eq.tipo, "pausado": eq.pausado_ts is not None,
-                       "lectura_vigente": hace is not None and 0 <= hace < cfg.silencio_min * 60,
-                       "vigencia_s": cfg.silencio_min * 60,
+                       "lectura_vigente": hace is not None and 0 <= hace < cfg.vigencia_lectura_min * 60,
+                       "vigencia_s": cfg.vigencia_lectura_min * 60,
                        "reportando": contacto is not None and 0 <= contacto < cfg.silencio_min * 60,
                        "sobre_desde": sobre_desde, "pendiente_c_dia": pend_dia})
     return salida

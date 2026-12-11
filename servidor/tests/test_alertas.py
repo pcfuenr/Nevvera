@@ -1,5 +1,7 @@
 """Pruebas de las alertas: excursión, silencio, deriva, escalamiento, confirmación y canales."""
 import random
+import threading
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
@@ -86,17 +88,68 @@ def test_si_los_canales_fallan_la_alerta_igual_se_crea_y_se_registra(tmp_path):
     assert env.estado()["alertas_abiertas"][0]["tipo"] == "excursion"
 
 
-def test_silencio_de_un_nodo_alerta_a_los_5min_sin_duplicar(env):
+def test_silencio_de_un_nodo_alerta_a_los_4min_sin_duplicar(env):
     env.enviar(4, T0 - 600, T0, lambda ts: 1.8)
-    env.t = T0 + 4 * 60 + 59
+    env.t = T0 + 4 * 60 - 1
     assert tick(env)["alertas_nuevas"] == []
-    env.t = T0 + 5 * 60
+    env.t += 1
     nuevas = tick(env)["alertas_nuevas"]
     assert len(nuevas) == 1
     a = env.c.get("/api/alertas", headers=env.usuario()).json()[0]
-    assert a["tipo"] == "sin_datos" and "no reporta hace 5min" in a["mensaje"]
+    assert a["tipo"] == "sin_datos" and "no reporta hace 4min" in a["mensaje"]
+    estado = env.estado()["equipos"][3]
+    assert not estado["reportando"] and estado["lectura_vigente"]
     env.t = T0 + 20 * 60
     assert tick(env)["alertas_nuevas"] == []
+
+
+def test_vigilante_detecta_el_silencio_dentro_de_5min(tmp_path, monkeypatch):
+    """Ejecuta el vigilante de la app con un reloj simulado y el corte en la peor fase del ciclo."""
+    from nevvera import api, servicio
+    from nevvera.config import Config
+
+    terminado = threading.Event()
+    tick_real = servicio.tick
+
+    def esperar(segundos):
+        if env.t >= T0 + 6 * 60:
+            terminado.set()
+            return True
+        env.t += segundos
+        return False
+
+    def tick_con_demora(db, cfg, canales, ahora):
+        tick_real(db, cfg, canales, ahora)
+        env.t += 6  # tiempo simulado de trabajo en cada revisión
+
+    parada = SimpleNamespace(wait=esperar, set=terminado.set)
+    monkeypatch.setattr(api, "threading", SimpleNamespace(
+        Event=lambda: parada, RLock=threading.RLock, Thread=threading.Thread,
+    ))
+    monkeypatch.setattr(api, "time", SimpleNamespace(monotonic=lambda: env.t))
+    monkeypatch.setattr(servicio, "tick", tick_con_demora)
+    env = Entorno(tmp_path)
+    try:
+        env.enviar(4, T0, T0, lambda _: 1.8)
+        env.cfg.watchdog_segundos = Config().watchdog_segundos
+        env.t = T0 - 1  # el último contacto fue un segundo después del inicio del ciclo
+        with env.c:
+            assert terminado.wait(5), "El vigilante no terminó la simulación"
+            alertas = env.c.get("/api/alertas", headers=env.usuario()).json()
+        alerta, = [dato for dato in alertas if dato["tipo"] == "sin_datos"]
+        demora = alerta["creada"] - T0
+        assert demora <= 5 * 60
+        assert demora == 269
+        print(f"Silencio detectado en {demora}s con reloj simulado.")
+    finally:
+        env.app.state.engine.dispose()
+
+
+def test_silencio_se_configura_por_variable_de_entorno(monkeypatch):
+    from nevvera.config import Config
+
+    monkeypatch.setenv("NEVVERA_SILENCIO_MIN", "3")
+    assert Config.desde_entorno().silencio_min == 3
 
 
 def test_silencio_confirmado_no_vuelve_a_alertar(env):

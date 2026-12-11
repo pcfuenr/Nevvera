@@ -123,7 +123,7 @@ def test_al_reanudar_un_nodo_desconectado_avisa_tras_el_plazo_de_silencio(env):
     accion(env, "pausar")
     env.t += 3600
     accion(env, "reanudar")
-    env.t += 299
+    env.t += env.cfg.silencio_min * 60 - 1
     assert tick(env) == 0
     env.t += 1
     assert tick(env) == 1
