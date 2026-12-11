@@ -127,7 +127,7 @@ function accionesEquipo(q) {
 }
 function pausaEncargado(e) {
   return e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + (q.pausado ? ' · <span class="mut">en pausa</span>' : '') + '</span>' + botonPausa(q) + '</div>').join('') +
-    '<p class="mut">Pause un equipo durante una limpieza o una mantención: guarda las lecturas, pero no avisa hasta reanudarlo. Queda en la bitácora.</p>';
+    '<p class="mut">Pause un equipo durante una limpieza o una mantención: guarda las lecturas, pero no avisa hasta reanudarlo. Queda en la bitácora. Un equipo con una alerta abierta solo lo puede pausar el dueño.</p>';
 }
 async function cambiarEquipo(id, accion) {
   const q = eqDe(id);

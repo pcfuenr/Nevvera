@@ -491,7 +491,16 @@ def crear_app(cfg=None, reloj=time.time):
 
     @app.post("/api/equipos/{equipo_id}/pausar")
     def pausar_equipo(equipo_id: int, request: Request):
-        return cambiar_equipo(equipo_id, request, servicio.pausar, PAUSAN)
+        """Pausar cierra las alertas abiertas del equipo. Por eso el encargado no puede pausar un equipo con una alerta
+        abierta: sería silenciarla antes de que escale al dueño. El dueño sí puede."""
+        with escribir() as db:
+            u = usuario_de(db, request, list(PAUSAN))
+            eq = equipo_vigente(db, u, equipo_id)
+            if u.rol == "encargado" and servicio.tiene_alerta_abierta(db, eq):
+                raise HTTPException(409, "El equipo tiene una alerta abierta. Atiéndala hasta que se resuelva o pida "
+                                         "al dueño que lo pause.")
+            servicio.pausar(db, eq, u, int(app.state.reloj()))
+        return {"ok": True}
 
     @app.post("/api/equipos/{equipo_id}/reanudar")
     def reanudar_equipo(equipo_id: int, request: Request):

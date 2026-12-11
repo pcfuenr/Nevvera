@@ -182,6 +182,23 @@ def test_el_encargado_pausa_y_reanuda_y_queda_en_la_bitacora(env):
     assert integra(env)
 
 
+def test_el_encargado_no_puede_silenciar_una_alerta_abierta_pausando(env):
+    aid = con_excursion(env)
+    r = accion(env, "pausar", quien="encargado1")
+    assert r.status_code == 409 and "alerta abierta" in r.json()["detail"]
+    assert alertas(env) == [("excursion", "abierta")] and not equipo(env)["pausado"]
+    env.c.post(f"/api/alertas/{aid}/confirmar", headers=env.usuario(),          # con la acción registrada tampoco:
+               json={"causa": "Corte de luz", "acciones": ["Revisé el equipo"]})  # la excursión sigue sin resolverse
+    assert accion(env, "pausar", quien="encargado1").status_code == 409
+    assert integra(env)
+
+
+def test_el_dueno_si_pausa_un_equipo_con_alerta_abierta(env):
+    con_excursion(env)
+    assert accion(env, "pausar").status_code == 200
+    assert alertas(env) == [("excursion", "cerrada")] and equipo(env)["pausado"]
+
+
 @pytest.mark.parametrize("ruta", ["pausar", "reanudar"])
 def test_lectura_no_pausa_ni_reanuda_y_el_intento_queda_auditado(env, ruta):
     assert env.c.post(f"/api/equipos/3/{ruta}").status_code == 401
