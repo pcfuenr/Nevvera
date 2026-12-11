@@ -223,7 +223,7 @@ async function cargarAlerta() {
     if (S.alertaId !== id) return;
     S.det = d; S.lect = l; S.serieA = s;
     if (S.abierta !== id && d.estado === 'abierta' && S.yo.rol !== 'lectura') {   // marca cuándo se abrió, para medir los 90 s
-      S.abierta = id; api('/alertas/' + id + '/abrir', {method: 'POST'}).catch(() => {});
+      S.abierta = id; S.abiertaMs = Date.now(); api('/alertas/' + id + '/abrir', {method: 'POST'}).catch(() => {});
     }
   } catch (e) { toast(e.message); }
   if (S.view === 'alerta') render(true);
@@ -281,7 +281,9 @@ async function recibirAlerta() {
 // Registro de la acción correctiva (catálogo cerrado + nota corta opcional)
 async function iniciarAccion() {
   try { S.cat = S.cat || await api('/catalogo'); } catch (e) { return toast(e.message); }
-  S.step = 1; S.causa = null; S.acc = []; S.nota = ''; S.t0 = Date.now(); go('accion');
+  // El contador parte cuando se abrió la alerta, igual que el t_conf_s del servidor, y no al empezar el registro
+  const apertura = S.det && S.det.t_apertura ? (S.det.t_apertura - S.off) * 1000 : S.abierta === S.alertaId && S.abiertaMs;
+  S.step = 1; S.causa = null; S.acc = []; S.nota = ''; S.t0 = Math.min(Date.now(), apertura || Date.now()); go('accion');
 }
 function vAccion() {
   const d = S.det; if (!d) return atras('Volver al panel', "go('inicio')");
