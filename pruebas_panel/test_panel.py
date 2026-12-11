@@ -28,7 +28,7 @@ def entrar(pagina, boton):
 
 def test_encargado_recibe_la_alerta_y_registra_la_accion(url, pagina):
     id_ = excursion(url, 1)
-    entrar(pagina, "Encargado turno 1")
+    entrar(pagina, "Encargada de día")
 
     pagina.get_by_role("button", name="Atender alerta de Cámara de mantención").click()
     expect(pagina.get_by_role("heading", name="Cámara de mantención")).to_be_visible()
