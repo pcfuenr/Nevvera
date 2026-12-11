@@ -150,16 +150,23 @@ def crear_app(cfg=None, reloj=time.time):
     escritura = threading.RLock()       # un solo escritor a la vez, el MVP corre con 1 proceso
     canales = crear_canales(cfg)
     parar = threading.Event()
+    cola_avisos = None
 
     @contextmanager
     def escribir():
+        pendientes = []
         with escritura, Session(engine) as s:
+            s.info["avisos_pendientes"] = pendientes
             try:
                 yield s
                 s.commit()
-            except HTTPException:
+            except Exception:
                 s.rollback()
                 raise
+        for aviso in pendientes:
+            cola_avisos.encolar(aviso)
+
+    cola_avisos = servicio.ColaAvisos(canales, escribir)
 
     def vigilar():
         intervalo = cfg.watchdog_segundos
@@ -184,6 +191,7 @@ def crear_app(cfg=None, reloj=time.time):
             threading.Thread(target=vigilar, daemon=True).start()
         yield
         parar.set()
+        cola_avisos.detener()
 
     app = FastAPI(title="Nevvera MVP", version="0.1", lifespan=vida)
     @app.middleware("http")
@@ -194,10 +202,15 @@ def crear_app(cfg=None, reloj=time.time):
         return response
 
     app.state.cfg, app.state.reloj, app.state.engine, app.state.escribir = cfg, reloj, engine, escribir
+    app.state.cola_avisos = cola_avisos
+    app.state.esperar_avisos = cola_avisos.esperar
+    app.state.detener_avisos = cola_avisos.detener
     app.state.ultima_retencion = 0
     if cfg.dev:
         with escribir() as db:
             sembrar(db, cfg, demo=True)
+    with escribir() as db:
+        servicio.reenviar_pendientes(db, cfg, canales, int(app.state.reloj()))
 
     def usuario_de(db, request, roles=None):
         clave = request.headers.get("x-api-key")
@@ -514,6 +527,19 @@ def crear_app(cfg=None, reloj=time.time):
     @app.post("/api/equipos/{equipo_id}/eliminar")
     def eliminar_equipo(equipo_id: int, request: Request):
         return cambiar_equipo(equipo_id, request, servicio.dar_de_baja)
+
+    @app.post("/api/equipos/{equipo_id}/rotar-token")
+    def rotar_token_equipo(equipo_id: int, request: Request):
+        """El dueño invalida el token del nodo del equipo y recibe uno nuevo una sola vez (T-P3)."""
+        ahora = int(app.state.reloj())
+        with escribir() as db:
+            u = usuario_de(db, request, ["dueno"])
+            eq = equipo_vigente(db, u, equipo_id)
+            try:
+                token = servicio.rotar_token_nodo(db, eq, u, ahora)
+            except ValueError as e:
+                raise HTTPException(409, str(e))
+            return {"id": eq.id, "nombre": eq.nombre, "token_nodo": token}
 
     @app.get("/api/alertas")
     def alertas(request: Request, estado: str = "todas"):
