@@ -11,7 +11,7 @@ uno sin borrar su historial en la bitácora.
 El esquema de la base lo crean y cambian las migraciones de nevvera/migraciones (Alembic). Si se cambia una tabla
 aquí hay que agregar una migración, ver docs/migraciones.md.
 """
-from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -100,6 +100,8 @@ class Membresia(Base):
     activa: Mapped[bool] = mapped_column(Boolean, default=True)
     desde: Mapped[int] = mapped_column(BigInteger)
     hasta: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    # Falso cuando el dueño acoge una oposición a los avisos por correo de este local (ver nevvera/derechos.py)
+    avisos_correo: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     __table_args__ = (UniqueConstraint("usuario_id", "local_id", name="uq_membresia_usuario_local"),)
 
 
@@ -122,17 +124,33 @@ class Consentimiento(Base):
 
 
 class SolicitudDerecho(Base):
-    """Solicitudes de los titulares sobre sus datos personales (Ley 21.719)."""
+    """Solicitudes de los titulares sobre sus datos personales (Ley 21.719). Flujo en nevvera/derechos.py."""
     __tablename__ = "solicitud_derecho"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuario.id"), index=True)
     local_id: Mapped[int] = mapped_column(ForeignKey("local.id"), nullable=True, index=True)
     tipo: Mapped[str] = mapped_column(String(16))          # acceso, rectificacion, supresion u oposicion
     ts: Mapped[int] = mapped_column(BigInteger)
+    # recibida, en_revision, antecedentes (esperando al titular), atendida o rechazada
     estado: Mapped[str] = mapped_column(String(12), default="recibida")
+    # Quién la atiende: "local" (los dueños del local) o "plataforma" (el operador de Nevvera)
+    responsable: Mapped[str] = mapped_column(String(12), default="local", server_default="local")
+    detalle: Mapped[str] = mapped_column(Text, nullable=True)                 # JSON con lo que pide el titular
+    resolucion: Mapped[str] = mapped_column(String(1000), nullable=True)      # resultado al atenderla
     resuelta_ts: Mapped[int] = mapped_column(BigInteger, nullable=True)
     resuelta_por_uid: Mapped[int] = mapped_column(ForeignKey("usuario.id"), nullable=True)
     motivo_rechazo: Mapped[str] = mapped_column(String(500), nullable=True)
+
+
+class SolicitudEvento(Base):
+    """Historial de cada solicitud: quién la movió a qué estado, cuándo y con qué texto."""
+    __tablename__ = "solicitud_evento"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    solicitud_id: Mapped[int] = mapped_column(ForeignKey("solicitud_derecho.id"), index=True)
+    ts: Mapped[int] = mapped_column(BigInteger)
+    estado: Mapped[str] = mapped_column(String(12))
+    actor: Mapped[str] = mapped_column(String(24))          # usuario:N, plataforma o Sistema
+    texto: Mapped[str] = mapped_column(String(1000), nullable=True)
 
 
 class Alerta(Base):

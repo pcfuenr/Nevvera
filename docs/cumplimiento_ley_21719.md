@@ -45,7 +45,9 @@ El rol se toma de la membresía de la persona en el local de su sesión. Una per
 | Ver, dar y quitar acceso a personas | `GET/POST /api/miembros`, `POST /api/miembros/{id}/revocar` | Sí, solo encargados y lectura | No | No | `test_membresia.py` |
 | Activar la verificación en dos pasos | `POST /api/auth/totp/*` | Sí (obligatoria fuera de demo) | No | No | `test_coherencia_e1.py` |
 | Cambiar su consentimiento de WhatsApp | `POST /api/consentimiento` | Sí | Sí | Sí | `test_integridad_y_seguridad.py` |
-| Ejercer sus derechos y ver sus solicitudes | `POST/GET /api/derechos` | Sí | Sí | Sí | `test_datos_personales.py` |
+| Ejercer sus derechos, ver sus solicitudes y responder antecedentes | `POST/GET /api/derechos`, `POST /api/derechos/{id}/responder` | Sí (la atiende la plataforma) | Sí | Sí | `test_derechos.py` |
+| Atender las solicitudes del personal del local | `GET /api/derechos/pendientes`, `POST /api/derechos/{id}/revisar`, `antecedentes`, `resolver`, `rechazar` | Sí, salvo las propias | No (403) | No (403) | `test_derechos.py` |
+| Cambiar su propio correo y teléfono sin solicitud | `POST /api/perfil/correo`, `/api/perfil/telefono` | Sí | Sí | Sí | `test_derechos.py`, `test_membresia.py` |
 | Ver sus datos ("Ver mis datos", sin crear una solicitud ni un registro en la bitácora) | `GET /api/mis-datos` | Sí | Sí | Sí | `test_datos_personales.py` |
 | Cambiar de local | `POST /api/auth/local` | Si tiene membresía activa en ese local | Igual | Igual | `test_membresia.py` |
 
@@ -73,10 +75,11 @@ Diferencias con el texto del E1 que hay que declarar en el informe:
 
 | Derecho | Estado |
 |---|---|
-| Acceso | Implementado y respondido al instante: nombre, rol, contacto, membresías en todos los locales, consentimientos y solicitudes |
-| Rectificación | El dueño puede corregir nombre y correo desde las solicitudes del local; ambos campos pertenecen al perfil global de la persona. Si la persona ya fue seudonimizada no se corrige nada y la solicitud se cierra con un rechazo (D16) |
-| Supresión | El dueño puede revocar el acceso al local que recibió la solicitud o rechazarla con motivo. La cuenta se seudonimiza según el plazo de baja existente cuando ya no mantiene acceso a ningún local |
-| Oposición | El dueño puede retirar el consentimiento global de WhatsApp de la cuenta o rechazar la solicitud con motivo; el cambio queda en el historial de consentimientos |
+| Acceso | "Ver mis datos" es una consulta sin registro. La solicitud formal se responde al instante con un informe de finalidades, bases, origen, destinatarios y conservación de cada dato |
+| Rectificación | Correo y teléfono los corrige el titular en su perfil, sin solicitud. El nombre y otros datos se piden con el valor correcto y los aplica o describe el responsable. Si la persona ya fue seudonimizada no se corrige nada y la solicitud se cierra con un rechazo (D16) |
+| Supresión | El titular elige qué suprimir (teléfono, correo o acceso al local) y ve las consecuencias. No se borran alertas, bitácora ni historiales |
+| Oposición | El titular elige los tratamientos (WhatsApp, SMS o correo del local). Solo se desactiva lo acogido. La oposición al correo exige fundamento |
+| Responsable y estados | Las solicitudes del personal las atiende el dueño del local y las de un dueño el operador de Nevvera. Estados: recibida, en revisión, antecedentes solicitados, atendida y rechazada, con historial por solicitud. Detalle en `derechos_titulares.md` |
 | Portabilidad y bloqueo | No implementados (brecha B2) |
 | Plazo de 30 días corridos | La bandeja del dueño muestra aviso desde el día 20 y marca el vencimiento |
 

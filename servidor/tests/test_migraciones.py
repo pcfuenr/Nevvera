@@ -41,14 +41,14 @@ def revision(engine):
 
 def test_las_migraciones_crean_exactamente_el_esquema_de_los_modelos(motor):
     migrar(motor)
-    assert revision(motor) == "0011"
+    assert revision(motor) == "0012"
     assert diferencias(motor) == []
 
 
 def test_migrar_dos_veces_no_cambia_nada(motor):
     migrar(motor)
     migrar(motor)
-    assert revision(motor) == "0011" and diferencias(motor) == []
+    assert revision(motor) == "0012" and diferencias(motor) == []
 
 
 def test_la_0009_agrega_sms_desactivado_sin_cambiar_el_consentimiento_existente(motor):
@@ -60,7 +60,7 @@ def test_la_0009_agrega_sms_desactivado_sin_cambiar_el_consentimiento_existente(
     migrar(motor)
     with motor.connect() as c:
         assert c.execute(text("SELECT consent_wa, consent_sms FROM usuario WHERE id = 3")).one() == (True, False)
-    assert revision(motor) == "0011" and diferencias(motor) == []
+    assert revision(motor) == "0012" and diferencias(motor) == []
 
 
 def test_0004_asigna_solicitudes_anteriores_solo_si_el_local_es_inequivoco(motor):
@@ -197,4 +197,30 @@ def test_la_0007_no_cambia_nada_si_falta_la_clave(motor, tmp_path):
 
 def test_la_0007_sin_secretos_no_necesita_la_clave(motor, tmp_path):
     migrar(motor, secret_key_file=str(tmp_path / "no-existe.key"))
-    assert revision(motor) == "0011" and not (tmp_path / "no-existe.key").exists()
+    assert revision(motor) == "0012" and not (tmp_path / "no-existe.key").exists()
+
+
+def test_la_0012_completa_las_solicitudes_anteriores_sin_cambiar_su_estado(motor):
+    """Las solicitudes previas reciben el detalle del flujo antiguo y un historial; las de un dueño pasan a la
+    plataforma, y nadie pierde la posibilidad de recibir avisos por correo."""
+    base_0001_con_un_local(motor)
+    migrar(motor, "0011")
+    with motor.begin() as c:
+        c.execute(text("INSERT INTO solicitud_derecho (id, usuario_id, local_id, tipo, ts, estado, resuelta_ts, "
+                       "resuelta_por_uid, motivo_rechazo) VALUES "
+                       "(1, 2, 1, 'oposicion', 100, 'recibida', NULL, NULL, NULL), "
+                       "(2, 2, 1, 'supresion', 200, 'rechazada', 300, 1, 'No procede'), "
+                       "(3, 1, 1, 'rectificacion', 400, 'recibida', NULL, NULL, NULL)"))
+    migrar(motor)
+    with motor.connect() as c:
+        filas = c.execute(text("SELECT id, estado, responsable, detalle FROM solicitud_derecho ORDER BY id")).all()
+        eventos = c.execute(text("SELECT solicitud_id, estado, actor, texto FROM solicitud_evento ORDER BY id")).all()
+        correo = c.execute(text("SELECT DISTINCT avisos_correo FROM membresia")).scalars().all()
+    assert [(f.id, f.estado, f.responsable) for f in filas] == [
+        (1, "recibida", "local"), (2, "rechazada", "local"), (3, "recibida", "plataforma")]
+    assert '"tratamientos": ["whatsapp", "sms"]' in filas[0].detalle and '"anterior": true' in filas[2].detalle
+    assert [tuple(e) for e in eventos] == [
+        (1, "recibida", "usuario:2", None), (2, "recibida", "usuario:2", None),
+        (2, "rechazada", "usuario:1", "No procede"), (3, "recibida", "usuario:1", None)]
+    assert correo == [True]
+    assert diferencias(motor) == []

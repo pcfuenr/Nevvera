@@ -38,6 +38,7 @@ class Config:
     ventana_vivo_min: int = 10         # datos más viejos que esto se consideran historial, no alertan
     zona: str = "America/Santiago"
     secret_key_file: str = "data/nevvera.key"
+    correo_operador: str = ""          # recibe el aviso de las solicitudes de derechos que atiende la plataforma
 
     @classmethod
     def desde_entorno(cls):
@@ -50,6 +51,7 @@ class Config:
         c.outbox_dias = max(1, int(os.getenv("NEVVERA_OUTBOX_DIAS", c.outbox_dias)))
         c.dev = os.getenv("NEVVERA_DEV", "0") == "1"
         c.secret_key_file = os.getenv("NEVVERA_SECRET_KEY_FILE", c.secret_key_file)
+        c.correo_operador = os.getenv("NEVVERA_CORREO_OPERADOR", c.correo_operador)
         c.watchdog_segundos = int(os.getenv("NEVVERA_WATCHDOG_S", c.watchdog_segundos))
         c.silencio_min = max(1, int(os.getenv("NEVVERA_SILENCIO_MIN", c.silencio_min)))
         c.base_horas = int(os.getenv("NEVVERA_BASE_HORAS", c.base_horas))

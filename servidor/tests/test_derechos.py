@@ -1,0 +1,303 @@
+"""Flujo completo de los derechos de los titulares: formularios por derecho, autogestión de contacto, estados,
+asignación del responsable, bandeja del operador, avisos, aislamiento entre locales y conservación del historial."""
+import json
+
+from sqlalchemy import select
+
+from nevvera import derechos, servicio
+from nevvera.modelos import Consentimiento, Evento, Local, Membresia, SolicitudDerecho, SolicitudEvento, Usuario
+from tests.conftest import T0
+
+NOMBRE = {"tipo": "rectificacion", "campo": "nombre", "valor_correcto": "Javiera Soto Pérez"}
+
+
+def pedir(env, datos, quien="encargado1"):
+    return env.c.post("/api/derechos", json=datos, headers=env.usuario(quien))
+
+
+def bitacora_integra(env):
+    return env.c.get("/api/bitacora/verificar", headers=env.usuario("dueno")).json()["integra"]
+
+
+def textos_bitacora(env):
+    with env.db() as db:
+        return [e.texto for e in db.scalars(select(Evento).order_by(Evento.n))]
+
+
+# Autogestión de datos de contacto
+
+def test_el_titular_corrige_su_correo_sin_solicitud_y_la_bitacora_no_guarda_el_valor(env):
+    h = env.usuario()
+    assert env.c.post("/api/perfil/correo", headers=h, json={"correo": "no-es-correo"}).status_code == 422
+    r = env.c.post("/api/perfil/correo", headers=h, json={"correo": "javiera.nueva@ejemplo.cl"})
+    assert r.status_code == 200 and r.json() == {"correo": "javiera.nueva@ejemplo.cl"}
+    assert env.c.get("/api/yo", headers=h).json()["correo"] == "javiera.nueva@ejemplo.cl"
+    assert env.c.get("/api/derechos", headers=h).json() == []          # no crea una solicitud
+    assert "Correo actualizado para la persona N.º 2" in textos_bitacora(env)
+    assert not any("javiera.nueva" in t for t in textos_bitacora(env))
+    assert env.c.post("/api/perfil/correo", headers=h, json={"correo": ""}).json() == {"correo": None}
+    assert bitacora_integra(env)
+
+
+def test_rectificar_correo_o_telefono_remite_a_la_autogestion(env):
+    for campo in ("correo", "telefono"):
+        r = pedir(env, {"tipo": "rectificacion", "campo": campo, "valor_correcto": "x"})
+        assert r.status_code == 422 and "usted mismo" in r.json()["detail"]
+    with env.db() as db:
+        assert db.scalars(select(SolicitudDerecho)).all() == []
+
+
+# Rectificación
+
+def test_la_rectificacion_exige_dato_y_valor_y_no_cambia_nada_al_enviarla(env):
+    assert pedir(env, {"tipo": "rectificacion"}).status_code == 422
+    assert pedir(env, {"tipo": "rectificacion", "campo": "nombre"}).status_code == 422
+    assert pedir(env, {**NOMBRE, "valor_correcto": "Javiera Soto"}).status_code == 422     # igual al registrado
+    assert pedir(env, {"tipo": "rectificacion", "campo": "otro"}).status_code == 422
+    r = pedir(env, {**NOMBRE, "comentario": "Falta mi segundo apellido"}).json()
+    assert r["estado"] == "recibida" and r["detalle"] == {
+        "campo": "nombre", "valor_registrado": "Javiera Soto", "valor_correcto": "Javiera Soto Pérez",
+        "comentario": "Falta mi segundo apellido"}
+    with env.db() as db:
+        assert db.get(Usuario, 2).nombre == "Javiera Soto"          # enviar no es resolver
+    q = env.c.get("/api/derechos/pendientes", headers=env.usuario("dueno")).json()[0]
+    assert q["datos_relevantes"] == {"nombre_registrado": "Javiera Soto"} and q["campo"] == "nombre"
+    assert "correo" not in q and "telefono" not in q                    # minimización
+
+
+def test_rectificacion_de_otro_dato_exige_describir_la_correccion(env):
+    sid = pedir(env, {"tipo": "rectificacion", "campo": "otro",
+                      "descripcion": "Mi horario real es de 09:00 a 18:00"}).json()["id"]
+    dueno = env.usuario("dueno")
+    assert env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno, json={}).status_code == 422
+    r = env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno,
+                   json={"resolucion": "Corregí el horario en Personas con acceso"})
+    assert r.status_code == 200 and r.json()["resolucion"] == "Corregí el horario en Personas con acceso"
+
+
+def test_el_dueno_puede_aplicar_un_nombre_distinto_al_pedido(env):
+    sid = pedir(env, NOMBRE).json()["id"]
+    r = env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"),
+                   json={"nombre": "Javiera Soto Pérez R.", "resolucion": "Según su carnet"})
+    assert r.status_code == 200 and "nombre corregido" in r.json()["resolucion"]
+    with env.db() as db:
+        assert db.get(Usuario, 2).nombre == "Javiera Soto Pérez R."
+    assert not any("Pérez" in t for t in textos_bitacora(env))
+
+
+# Acceso
+
+def test_el_acceso_formal_entrega_finalidades_origen_destinatarios_y_responsable(env):
+    r = pedir(env, {"tipo": "acceso"}).json()
+    assert r["estado"] == "atendida" and r["datos"]["nombre"] == "Javiera Soto"
+    campos = {"dato", "finalidad", "base", "origen", "destinatarios", "conservacion"}
+    assert r["informe"]["tratamientos"] and all(set(t) == campos for t in r["informe"]["tratamientos"])
+    assert r["informe"]["locales"][0]["atiende_sus_solicitudes"].startswith("El dueño de")
+    duenos = pedir(env, {"tipo": "acceso"}, "dueno").json()["informe"]["locales"][0]
+    assert duenos["atiende_sus_solicitudes"] == "Nevvera (operador de la plataforma)"
+    assert [e["estado"] for e in r["historial"]] == ["recibida", "atendida"]
+
+
+# Supresión
+
+def test_supresion_del_telefono_no_quita_el_acceso_ni_borra_historial(env):
+    assert pedir(env, {"tipo": "supresion"}).status_code == 422
+    assert pedir(env, {"tipo": "supresion", "alcances": ["todo"]}).status_code == 422
+    sid = pedir(env, {"tipo": "supresion", "alcances": ["telefono"]}).json()["id"]
+    q = env.c.get("/api/derechos/pendientes", headers=env.usuario("dueno")).json()[0]
+    assert q["datos_relevantes"] == {"tiene_telefono": True, "tiene_correo": True}
+    r = env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={})
+    assert r.status_code == 200 and "teléfono borrado" in r.json()["resolucion"]
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert persona.telefono is None and persona.correo == "usuario2@ejemplo.cl"
+        assert servicio.membresia_en(db, 2, 1) is not None                     # sigue con acceso
+        assert db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2)).all()   # historial intacto
+    assert "Teléfono borrado para la persona N.º 2 por la solicitud 1" in textos_bitacora(env)
+    assert bitacora_integra(env)
+
+
+def test_un_dueno_no_puede_pedir_terminar_su_propio_acceso(env):
+    r = pedir(env, {"tipo": "supresion", "alcances": ["acceso_local"]}, "dueno")
+    assert r.status_code == 422 and "sin dueño" in r.json()["detail"]
+
+
+def test_supresion_parcial_exige_explicar_lo_que_no_se_acoge(env):
+    sid = pedir(env, {"tipo": "supresion", "alcances": ["telefono", "acceso_local"]}).json()["id"]
+    dueno = env.usuario("dueno")
+    ruta = f"/api/derechos/{sid}/resolver"
+    assert env.c.post(ruta, headers=dueno, json={"acoger": ["telefono"]}).status_code == 422
+    assert env.c.post(ruta, headers=dueno, json={"acoger": ["correo"]}).status_code == 422     # no lo pidió
+    r = env.c.post(ruta, headers=dueno, json={"acoger": ["telefono"],
+                                              "resolucion": "Su acceso se mantiene mientras dure su contrato"})
+    assert r.status_code == 200
+    with env.db() as db:
+        assert db.get(Usuario, 2).telefono is None and servicio.membresia_en(db, 2, 1) is not None
+
+
+# Oposición
+
+def test_oposicion_solo_a_whatsapp_no_toca_sms(env):
+    env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario())
+    sid = pedir(env, {"tipo": "oposicion", "tratamientos": ["whatsapp"]}).json()["id"]
+    assert env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={}).status_code == 200
+    with env.db() as db:
+        persona = db.get(Usuario, 2)
+        assert persona.consent_wa is False and persona.consent_sms is True
+
+
+def test_oposicion_a_un_canal_ya_desactivado_o_al_correo_sin_fundamento_se_rechaza(env):
+    assert pedir(env, {"tipo": "oposicion", "tratamientos": ["sms"]}).status_code == 422       # nunca lo activó
+    r = pedir(env, {"tipo": "oposicion", "tratamientos": ["correo"]})
+    assert r.status_code == 422 and "por qué" in r.json()["detail"]
+
+
+def test_oposicion_acogida_al_correo_deja_de_enviar_alertas_por_correo_solo_en_ese_local(env):
+    sid = pedir(env, {"tipo": "oposicion", "tratamientos": ["correo"],
+                      "fundamento": "Es mi correo personal y ya recibo WhatsApp"}).json()["id"]
+    q = env.c.get("/api/derechos/pendientes", headers=env.usuario("dueno")).json()[0]
+    assert q["detalle"]["fundamento"] == "Es mi correo personal y ya recibo WhatsApp"
+    assert env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={}).status_code == 200
+    with env.db() as db:
+        assert db.get(Usuario, 2).correo == "usuario2@ejemplo.cl"           # el dato no se borra
+        assert servicio.membresia_en(db, 2, 1).avisos_correo is False
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)                       # excursión: avisa a Javiera, de turno
+    avisos = [m for m in env.outbox() if "ALERTA" in m["texto"]]
+    assert {m["destino"] for m in avisos if m["canal"] == "whatsapp"} == {"+56900000002"}
+    assert not [m for m in avisos if m["canal"] == "correo"]
+
+
+# Estados, antecedentes e historial
+
+def test_ciclo_completo_con_antecedentes_y_historial(env):
+    titular, dueno = env.usuario(), env.usuario("dueno")
+    sid = pedir(env, {"tipo": "rectificacion", "campo": "otro", "descripcion": "Mi rol está mal"}).json()["id"]
+    assert env.c.post(f"/api/derechos/{sid}/revisar", headers=dueno).json()["estado"] == "en_revision"
+    assert env.c.post(f"/api/derechos/{sid}/revisar", headers=dueno).status_code == 409
+    env.t += 60
+    r = env.c.post(f"/api/derechos/{sid}/antecedentes", headers=dueno, json={"texto": "¿Qué rol debería tener?"})
+    assert r.json()["estado"] == "antecedentes"
+    assert env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno,
+                      json={"resolucion": "x"}).status_code == 409                # espera al titular
+    mia = env.c.get("/api/derechos", headers=titular).json()[0]
+    assert mia["antecedentes_pedidos"] == "¿Qué rol debería tener?" and mia["estado_texto"] == "Antecedentes solicitados"
+    assert env.c.post(f"/api/derechos/{sid}/responder", headers=env.usuario("encargado2"),
+                      json={"texto": "Intruso"}).status_code == 404
+    env.t += 60
+    assert env.c.post(f"/api/derechos/{sid}/responder", headers=titular,
+                      json={"texto": "Encargado, no lectura"}).json()["estado"] == "en_revision"
+    assert env.c.post(f"/api/derechos/{sid}/responder", headers=titular, json={"texto": "otra"}).status_code == 409
+    env.t += 60
+    env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno, json={"resolucion": "Rol revisado: ya es encargada"})
+    historial = env.c.get("/api/derechos", headers=titular).json()[0]["historial"]
+    assert [(e["estado"], e["actor"]) for e in historial] == [
+        ("recibida", "Usted"), ("en_revision", "Dueño del local"), ("antecedentes", "Dueño del local"),
+        ("en_revision", "Usted"), ("atendida", "Dueño del local")]
+    assert historial[3]["texto"] == "Encargado, no lectura" and historial[-1]["ts"] == T0 + 180
+    assert env.c.get("/api/derechos/pendientes", headers=dueno).json() == []
+    assert bitacora_integra(env)
+
+
+def test_no_se_duplican_solicitudes_abiertas_del_mismo_derecho(env):
+    primera = pedir(env, NOMBRE).json()["id"]
+    r = pedir(env, {**NOMBRE, "valor_correcto": "Otra"})
+    assert r.status_code == 409 and f"N.º {primera}" in r.json()["detail"]
+    env.c.post(f"/api/derechos/{primera}/rechazar", headers=env.usuario("dueno"), json={"motivo": "Sin respaldo"})
+    assert pedir(env, NOMBRE).status_code == 200                                  # cerrada, puede volver a pedir
+
+
+# Responsable
+
+def test_la_solicitud_de_un_dueno_va_a_la_plataforma_y_no_a_su_bandeja(env, capsys):
+    r = pedir(env, {"tipo": "rectificacion", "campo": "nombre", "valor_correcto": "Pedro Muñoz Vera"}, "dueno").json()
+    assert r["responsable"] == "plataforma" and r["responsable_texto"] == "Nevvera (operador de la plataforma)"
+    dueno = env.usuario("dueno")
+    assert env.c.get("/api/derechos/pendientes", headers=dueno).json() == []
+    assert env.c.post(f"/api/derechos/{r['id']}/resolver", headers=dueno, json={}).status_code == 404
+
+    assert derechos.main(["listar"], app=env.app) == 0
+    assert f"{r['id']}\tRectificación\tRecibida\tpersona N.º 1" in capsys.readouterr().out
+    assert derechos.main(["resolver", str(r["id"])], app=env.app) == 0
+    with env.db() as db:
+        assert db.get(Usuario, 1).nombre == "Pedro Muñoz Vera"
+        assert db.get(SolicitudDerecho, r["id"]).resuelta_por_uid is None
+    assert env.c.get("/api/derechos", headers=dueno).json()[0]["historial"][-1]["actor"] == "Nevvera"
+    bit = env.c.get("/api/bitacora", headers=dueno).json()
+    assert bit[0]["actor"] == "Nevvera (operador de la plataforma)"
+    assert bitacora_integra(env)
+
+
+def test_el_operador_no_atiende_solicitudes_que_corresponden_al_local(env, capsys):
+    sid = pedir(env, NOMBRE).json()["id"]
+    assert derechos.main(["resolver", str(sid)], app=env.app) == 1
+    assert "la atiende el dueño del local" in capsys.readouterr().err
+    assert derechos.main(["rechazar", str(sid), "x"], app=env.app) == 1
+
+
+def test_un_dueno_de_otro_local_no_ve_ni_resuelve_la_solicitud(env):
+    sid = pedir(env, NOMBRE).json()["id"]
+    with env.db() as db:
+        otro = Local(nombre="Pescadería Lota")
+        db.add(otro)
+        db.flush()
+        persona = Usuario(nombre="Dueña de otro local", key_hash=servicio.sha("otra-duena"))
+        db.add(persona)
+        db.flush()
+        db.add(Membresia(usuario_id=persona.id, local_id=otro.id, rol="dueno", activa=True, desde=env.t))
+        db.commit()
+    ajena = {"x-api-key": "otra-duena"}
+    assert env.c.get("/api/derechos/pendientes", headers=ajena).json() == []
+    for accion, cuerpo in (("revisar", None), ("antecedentes", {"texto": "x"}), ("resolver", {}),
+                           ("rechazar", {"motivo": "x"})):
+        assert env.c.post(f"/api/derechos/{sid}/{accion}", headers=ajena, json=cuerpo).status_code == 404
+    for quien in ("encargado2", "lectura"):
+        assert env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario(quien), json={}).status_code == 403
+    with env.db() as db:
+        assert db.get(Usuario, 2).nombre == "Javiera Soto"
+
+
+# Avisos
+
+def test_avisos_por_correo_al_responsable_y_al_titular_sin_nombres(env):
+    sid = pedir(env, NOMBRE).json()["id"]
+    correos = [m for m in env.outbox() if m["canal"] == "correo"]
+    assert [m["destino"] for m in correos] == ["usuario1@ejemplo.cl"]             # el dueño del local
+    assert f"(número {sid})" in correos[0]["texto"] and "Javiera" not in correos[0]["texto"]
+    env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={})
+    correos = [m for m in env.outbox() if m["canal"] == "correo"]
+    assert correos[-1]["destino"] == "usuario2@ejemplo.cl" and "fue atendida" in correos[-1]["texto"]
+    assert "Javiera" not in correos[-1]["texto"]
+
+
+def test_la_plataforma_recibe_el_aviso_en_el_correo_del_operador(env):
+    env.cfg.correo_operador = "derechos@nevvera.example"
+    pedir(env, {"tipo": "supresion", "alcances": ["telefono"]}, "dueno")
+    assert [m["destino"] for m in env.outbox() if m["canal"] == "correo"] == ["derechos@nevvera.example"]
+
+
+# Conservación y seudonimización
+
+def test_al_seudonimizar_se_borran_los_textos_del_titular_y_se_conserva_la_respuesta(env):
+    dueno = env.usuario("dueno")
+    sid = pedir(env, {**NOMBRE, "comentario": "Mi segundo apellido"}).json()["id"]
+    env.c.post(f"/api/derechos/{sid}/antecedentes", headers=dueno, json={"texto": "¿Tiene su carnet?"})
+    env.c.post(f"/api/derechos/{sid}/responder", headers=env.usuario(), json={"texto": "Sí, número 12.345.678-9"})
+    env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno, json={})
+    membresia = env.c.get("/api/derechos/pendientes", headers=dueno).json()
+    assert membresia == []
+    with env.db() as db:
+        m = servicio.membresia_en(db, 2, 1)
+        servicio.revocar_membresia(db, m, "usuario:1", env.t)
+        db.commit()
+    env.t += (env.cfg.baja_dias + 1) * 86400
+    with env.db() as db:
+        servicio.retencion(db, env.cfg, env.t)
+        db.commit()
+        s = db.get(SolicitudDerecho, sid)
+        assert json.loads(s.detalle) == {"campo": "nombre", "depurado": True}
+        assert s.estado == "atendida" and s.resolucion == "Acciones: nombre corregido."
+        eventos = db.scalars(select(SolicitudEvento).where(SolicitudEvento.solicitud_id == sid)
+                             .order_by(SolicitudEvento.id)).all()
+        assert [e.estado for e in eventos] == ["recibida", "antecedentes", "en_revision", "atendida"]
+        assert eventos[1].texto == "¿Tiene su carnet?" and eventos[2].texto is None
+    assert bitacora_integra(env)
