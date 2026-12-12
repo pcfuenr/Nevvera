@@ -19,6 +19,13 @@ services:
       WA_PHONE_ID: ${WA_PHONE_ID:-}
       WA_PLANTILLA: ${WA_PLANTILLA:-}
       WA_IDIOMA: ${WA_IDIOMA:-es}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TLS: ${SMTP_TLS:-1}
+      NEVVERA_CORREO_OPERADOR: ${NEVVERA_CORREO_OPERADOR:-}
     ports: !reset []              # la aplicación solo se alcanza a través de Caddy
   proxy:
     restart: unless-stopped
