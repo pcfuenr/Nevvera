@@ -135,6 +135,25 @@ def test_supresion_parcial_exige_explicar_lo_que_no_se_acoge(env):
         assert db.get(Usuario, 2).telefono is None and servicio.membresia_en(db, 2, 1) is not None
 
 
+def test_la_resolucion_con_sus_acciones_cabe_en_la_columna(env):
+    """PostgreSQL rechaza lo que pasa de String(1000): la nota más larga permitida más las acciones debe caber."""
+    env.c.post("/api/consentimiento", json={"whatsapp": True, "sms": True}, headers=env.usuario())
+    dueno = env.usuario("dueno")
+    pedidos = ({"tipo": "oposicion", "tratamientos": ["whatsapp", "sms", "correo"], "fundamento": "Ya no los necesito"},
+               {"tipo": "supresion", "alcances": ["telefono", "correo", "acceso_local"]})
+    for datos in pedidos:
+        sid = pedir(env, datos).json()["id"]
+        ruta = f"/api/derechos/{sid}/resolver"
+        r = env.c.post(ruta, headers=dueno, json={"resolucion": "x" * (derechos.LARGO_NOTA + 1)})
+        assert r.status_code == 422 and str(derechos.LARGO_NOTA) in r.json()["detail"]
+        assert env.c.post(ruta, headers=dueno, json={"resolucion": "x" * derechos.LARGO_NOTA}).status_code == 200
+        with env.db() as db:
+            s = db.get(SolicitudDerecho, sid)
+            assert "Acciones: " in s.resolucion and len(s.resolucion) <= SolicitudDerecho.resolucion.type.length
+            textos = db.scalars(select(SolicitudEvento.texto).where(SolicitudEvento.solicitud_id == sid)).all()
+            assert s.resolucion in textos
+
+
 # Oposición
 
 def test_oposicion_solo_a_whatsapp_no_toca_sms(env):

@@ -66,17 +66,17 @@ function solicitudBandejaHtml(q) {
   else if (sinDatos) accion = '<p class="mut">Los datos de esta persona ya se borraron tras su baja, así que no se pueden corregir. Rechace la solicitud indicando ese motivo.</p>';
   else if (q.tipo === 'rectificacion' && q.campo === 'nombre') accion =
     '<label class="mut field-lbl" for="derecho-nombre-' + q.id + '">Nombre a registrar</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.detalle.valor_correcto || '') + '">' +
-    areaTexto('derecho-res-' + q.id, 'Nota para el titular (opcional)', 1000) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Aplicar corrección y resolver</button>';
+    areaTexto('derecho-res-' + q.id, 'Nota para el titular (opcional)', 850) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Aplicar corrección y resolver</button>';
   else if (q.tipo === 'rectificacion') accion =
     '<p class="mut">Haga la corrección donde corresponda (por ejemplo, el horario en Personas con acceso) y descríbala aquí.</p>' +
     '<label class="mut field-lbl" for="derecho-nombre-' + q.id + '">Nombre corregido (solo si corresponde)</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60">' +
-    areaTexto('derecho-res-' + q.id, 'Corrección realizada (obligatorio)', 1000) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Registrar corrección y resolver</button>';
+    areaTexto('derecho-res-' + q.id, 'Corrección realizada (obligatorio)', 850) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Registrar corrección y resolver</button>';
   else {
     const lista = q.tipo === 'supresion' ? q.detalle.alcances || [] : q.detalle.tratamientos || [];
     const ayuda = Object.fromEntries((q.tipo === 'supresion' ? ALCANCES : TRATAMIENTOS).map(x => [x[0], x]));
     accion = '<p class="mut">Marque lo que acoge. Se ejecuta al resolver; si no acoge todo, explique por qué.</p>' +
       lista.map(k => casilla('acoger-' + q.id, k, esc(ayuda[k] ? ayuda[k][1] : k), esc(ayuda[k] ? ayuda[k][2] : ''), true)).join('') +
-      areaTexto('derecho-res-' + q.id, 'Resolución para el titular (obligatoria si no acoge todo)', 1000) +
+      areaTexto('derecho-res-' + q.id, 'Resolución para el titular (obligatoria si no acoge todo)', 850) +
       '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Ejecutar y resolver</button>';
   }
   const botones = (q.estado === 'recibida' ? '<button class="btn sm sec" onclick="moverDerecho(' + q.id + ',\'revisar\')">Tomar en revisión</button>' : '') +

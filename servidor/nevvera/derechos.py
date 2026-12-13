@@ -97,6 +97,11 @@ class ErrorDerecho(Exception):
 
 # Utilidades
 
+# Nota de quien resuelve. Se guarda con las acciones ejecutadas en columnas de 1000 caracteres. El formulario de
+# static/admin.js usa el mismo tope.
+LARGO_NOTA = 850
+
+
 def _texto(valor, largo, nombre, obligatorio=False):
     texto = (valor or "").strip()
     if obligatorio and not texto:
@@ -342,7 +347,7 @@ def resolver(db, cfg, sid, acceso, datos, ahora):
         raise ErrorDerecho(409, "La solicitud ya fue atendida")
     persona = db.get(Usuario, s.usuario_id)
     detalle = detalle_de(s)
-    nota = _texto(datos.get("resolucion"), 1000, "la resolución")
+    nota = _texto(datos.get("resolucion"), LARGO_NOTA, "la resolución")
     actor = _actor(acceso)
     if s.tipo == "rectificacion":
         acciones = _rectificar(db, s, persona, detalle, datos, nota)

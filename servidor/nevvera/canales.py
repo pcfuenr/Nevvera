@@ -70,12 +70,14 @@ class CanalSMTP:
     nombre = "correo"
 
     def __init__(self):
-        self.host = os.environ["SMTP_HOST"]
+        self.host = (os.getenv("SMTP_HOST") or "").strip()
+        if not self.host:
+            raise ValueError("Falta SMTP_HOST: defínalo o quite correo de NEVVERA_CANALES")
         self.puerto = int(os.getenv("SMTP_PORT") or "587")
         self.usuario = os.getenv("SMTP_USER") or None
         self.clave = os.getenv("SMTP_PASS") or None
         self.remitente = os.getenv("SMTP_FROM") or self.usuario or "nevvera@localhost"
-        self.tls = os.getenv("SMTP_TLS", "1") == "1"       # 0 solo para probar con un servidor local sin TLS
+        self.tls = (os.getenv("SMTP_TLS") or "1") == "1"     # 0 solo para probar con un servidor local sin TLS
 
     def enviar(self, destino, texto, ts):
         msg = EmailMessage()

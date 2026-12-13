@@ -250,6 +250,25 @@ def test_canales_por_lista_sin_exigir_los_demas(monkeypatch):
         crear_canales(Config(canales="whatsapp,wsp"))
 
 
+@pytest.mark.parametrize("host", [None, "", "  "])
+def test_correo_sin_smtp_host_falla_al_arrancar(monkeypatch, host):
+    """docker-compose.produccion.yml entrega SMTP_HOST vacío si falta en .env."""
+    if host is None:
+        monkeypatch.delenv("SMTP_HOST", raising=False)
+    else:
+        monkeypatch.setenv("SMTP_HOST", host)
+    with pytest.raises(ValueError, match="SMTP_HOST"):
+        crear_canales(Config(canales="correo"))
+
+
+def test_smtp_tls_vacio_queda_activado(monkeypatch):
+    monkeypatch.setenv("SMTP_HOST", "smtp.ejemplo.cl")
+    monkeypatch.setenv("SMTP_TLS", "")
+    assert CanalSMTP().tls is True
+    monkeypatch.setenv("SMTP_TLS", "0")
+    assert CanalSMTP().tls is False
+
+
 # Rotación del archivo de avisos del modo simulado (brecha B8)
 
 def lineas(ruta):

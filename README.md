@@ -40,7 +40,22 @@ Copiar `servidor/.env.ejemplo` a `servidor/.env`, completar las credenciales y v
 
 ```bash
 cd servidor
-docker compose -f docker-compose.produccion.yml up -d --build
+docker compose -f docker-compose.yml -f docker-compose.produccion.yml up -d --build
+```
+
+### Solicitudes de derechos de la plataforma
+
+Las solicitudes de los dueños (Ley 21.719) no llegan a la bandeja de ningún local: las atiende el operador desde el servidor.
+
+```bash
+cd servidor
+alias nv='docker compose -f docker-compose.yml -f docker-compose.produccion.yml'
+nv exec app python -m nevvera.derechos listar
+nv exec app python -m nevvera.derechos ver 12
+nv exec app python -m nevvera.derechos revisar 12
+nv exec app python -m nevvera.derechos antecedentes 12 "Qué falta para resolver"
+nv exec app python -m nevvera.derechos resolver 12 "Respuesta para el titular"   # opciones: --nombre, --acoger
+nv exec app python -m nevvera.derechos rechazar 12 "Motivo del rechazo"
 ```
 
 ### Respaldos cifrados y verificación de reportes
