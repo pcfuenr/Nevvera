@@ -23,7 +23,10 @@ def alerta(url, pagina, id_):
 def entrar(pagina, boton):
     pagina.goto("/")
     pagina.get_by_role("button", name=boton, exact=True).click()
-    pagina.get_by_role("button", name="Aceptar aviso de privacidad").click()
+    aviso = pagina.get_by_role("button", name="Aceptar aviso de privacidad")
+    expect(aviso.or_(pagina.get_by_role("button", name="Local", exact=True)).first).to_be_visible()
+    if aviso.is_visible():                  # solo la primera vez que entra esa persona
+        aviso.click()
 
 
 def test_encargado_recibe_la_alerta_y_registra_la_accion(url, pagina):
@@ -78,3 +81,31 @@ def test_dueno_ve_las_metricas_de_ingesta_en_mi_local(url, pagina):
     expect(contador).to_have_text("0")
     assert pagina.request.post("/api/lecturas", headers=nodo, data={"lecturas": []}).status == 422
     expect(contador).to_have_text("1", timeout=10_000)
+
+
+def test_tomar_en_revision_no_borra_lo_que_el_dueno_lleva_escrito(url, pagina):
+    r = pagina.request.post(f"{url}/api/derechos", headers={"x-api-key": "encargado2-demo"},
+                            data={"tipo": "supresion", "alcances": ["telefono", "acceso_local"]})
+    assert r.ok
+    sid = r.json()["id"]
+    entrar(pagina, "Dueño")
+    pagina.get_by_role("button", name="Local", exact=True).click()
+    pagina.get_by_text("Solicitudes de datos (1 pendientes)").click()
+    resolucion = pagina.locator(f"#derecho-res-{sid}")
+    acceso = pagina.locator(f"input[name='acoger-{sid}'][value='acceso_local']")
+    telefono = pagina.locator(f"input[name='acoger-{sid}'][value='telefono']")
+    resolucion.fill("Su acceso sigue mientras dure el contrato")
+    pagina.locator("label", has=acceso).click()
+    expect(acceso).not_to_be_checked()
+
+    pagina.get_by_role("button", name="Tomar en revisión").click()
+    expect(pagina.get_by_text("Solicitud en revisión")).to_be_visible()
+    expect(pagina.get_by_role("button", name="Tomar en revisión")).to_have_count(0)
+    expect(resolucion).to_have_value("Su acceso sigue mientras dure el contrato")
+    expect(acceso).not_to_be_checked()               # si volviera marcada, resolver le quitaría el acceso
+    expect(telefono).to_be_checked()
+
+    pagina.get_by_role("button", name="Ejecutar y resolver").click()
+    expect(pagina.get_by_text("Solicitud resuelta")).to_be_visible()
+    s = pagina.request.get(f"{url}/api/derechos", headers={"x-api-key": "encargado2-demo"})
+    assert s.ok and "acceso al local terminado" not in s.json()[0]["resolucion"]      # sigue con acceso

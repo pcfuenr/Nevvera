@@ -90,7 +90,7 @@ function solicitudBandejaHtml(q) {
 async function moverDerecho(id, accion, cuerpo) {
   try {
     await api('/derechos/' + id + '/' + accion, {method: 'POST', body: JSON.stringify(cuerpo || {})});
-    await render(true);
+    await render(true, true);
     toast({revisar: 'Solicitud en revisión', antecedentes: 'Antecedentes pedidos al titular', resolver: 'Solicitud resuelta', rechazar: 'Solicitud rechazada'}[accion]);
   } catch (e) { toast(e.message); }
 }
@@ -109,6 +109,7 @@ function pedirAntecedentes(id) {
   const texto = prompt('¿Qué antecedentes necesita del titular? (máximo 500 caracteres)');
   if (texto === null) return;
   if (!texto.trim()) { toast('Indique qué antecedentes necesita'); return; }
+  if (texto.trim().length > 500) { toast('El texto no puede superar 500 caracteres'); return; }
   moverDerecho(id, 'antecedentes', {texto: texto.trim()});
 }
 function rechazarDerecho(id) {

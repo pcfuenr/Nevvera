@@ -475,7 +475,7 @@ function misDatosHtml(y) {
 
   const t = S.derecho || '';
   h += '<section class="card"><h3 class="ct">Mis derechos</h3><p class="mut" style="margin-top:0">Según la Ley 21.719. Sus solicitudes las atiende ' + quien + ', en un plazo de 30 días corridos. Enviar una solicitud no cambia nada por sí sola: el cambio se hace cuando la atienden y usted ve el resultado en Mis solicitudes.</p>' +
-    '<label class="mut field-lbl" for="derecho-tipo">¿Qué quiere hacer?</label><select class="campo" id="derecho-tipo" onchange="S.derecho=this.value;render(true)"><option value="">Elija un derecho</option>' +
+    '<label class="mut field-lbl" for="derecho-tipo">¿Qué quiere hacer?</label><select class="campo" id="derecho-tipo" onchange="S.derecho=this.value;render(true,true)"><option value="">Elija un derecho</option>' +
     Object.keys(DERECHOS).map(k => '<option value="' + k + '"' + (k === t ? ' selected' : '') + '>' + DERECHOS[k] + ': ' + DERECHO_AYUDA[k].toLowerCase() + '</option>').join('') + '</select>' +
     formularioDerecho(t, y, aqui) + '</section>';
   if (S.informe) h += informeHtml(S.informe);
@@ -486,7 +486,7 @@ function misDatosHtml(y) {
     return '<div class="subsec"><div class="row"><b>' + esc(q.tipo_texto) + ' · N.º ' + q.id + '</b>' + estadoPill(q) + '</div>' +
       '<p class="mut">Enviada el ' + fecha(q.ts) + ' · la atiende ' + esc(q.responsable_texto) + (abierta ? ' · respuesta a más tardar el ' + fecha(q.vence_ts) : '') + '</p>' + resumenDetalle(q) +
       (q.estado === 'antecedentes' ? '<div class="ban warn" style="margin:12px 0"><div class="ban-t">Le piden antecedentes</div><p class="mut">' + esc(q.antecedentes_pedidos || '') + '</p>' +
-        areaTexto('resp-' + q.id, 'Su respuesta', 2000) + '<button class="btn sm" onclick="responderAntecedentes(' + q.id + ')">Enviar antecedentes</button></div>' : '') +
+        areaTexto('resp-' + q.id, 'Su respuesta', 1000) + '<button class="btn sm" onclick="responderAntecedentes(' + q.id + ')">Enviar antecedentes</button></div>' : '') +
       (q.estado === 'atendida' && q.resolucion ? '<p><b>Resultado:</b> ' + esc(q.resolucion) + '</p>' : '') +
       (q.estado === 'rechazada' ? '<p><b>Motivo del rechazo:</b> ' + esc(q.motivo_rechazo || '') + '</p>' : '') + historialHtml(q) + '</div>';
   }).join('') : '<p class="mut">No ha enviado solicitudes.</p>') + '</section>';
@@ -523,7 +523,7 @@ function mostrarRectificacion(campo) {
   });
 }
 function informeHtml(inf) {
-  return '<section class="card"><div class="row"><h3 class="ct" style="margin:0">Informe de acceso</h3><button class="btn sm sec" onclick="S.informe=null;render(true)">Cerrar</button></div>' +
+  return '<section class="card"><div class="row"><h3 class="ct" style="margin:0">Informe de acceso</h3><button class="btn sm sec" onclick="S.informe=null;render(true,true)">Cerrar</button></div>' +
     blk('Sus datos', esc(inf.datos.nombre) + '. Correo ' + esc(inf.datos.correo || 'sin correo') + '. Teléfono ' + esc(inf.datos.telefono || 'sin teléfono') + '.') +
     blk('Quién responde', esc(inf.encargado) + '. ' + inf.locales.map(l => esc(l.local) + ': responsable ' + esc(l.responsable).toLowerCase() + '; sus solicitudes las atiende ' + esc(l.atiende_sus_solicitudes).toLowerCase()).join('. ') + '.') +
     inf.tratamientos.map(x => blk(esc(x.dato), 'Para qué: ' + esc(x.finalidad) + '.<br>Base: ' + esc(x.base) + '.<br>Origen: ' + esc(x.origen) + '.<br>A quién se comunica: ' + esc(x.destinatarios) + '.<br>Cuánto se guarda: ' + esc(x.conservacion) + '.')).join('') + '</section>';
@@ -542,14 +542,14 @@ async function enviarDerecho(tipo) {
     if (r.informe) S.informe = r.informe;
     S.solicitudes = await api('/derechos').catch(() => [r, ...(S.solicitudes || [])]);
     toast(r.informe ? 'Solicitud de acceso atendida: este es su informe' : 'Solicitud N.º ' + r.id + ' registrada. La atiende ' + r.responsable_texto.toLowerCase());
-    render(true);
+    render(true, true);
   } catch (e) { toast(e.message); }
 }
 async function responderAntecedentes(id) {
   try {
     await api('/derechos/' + id + '/responder', {method: 'POST', body: JSON.stringify({texto: valor('resp-' + id)})});
     S.solicitudes = await api('/derechos');
-    toast('Antecedentes enviados'); render(true);
+    toast('Antecedentes enviados'); render(true, true);
   } catch (e) { toast(e.message); }
 }
 async function guardarMiCorreo() {
@@ -557,12 +557,12 @@ async function guardarMiCorreo() {
   try {
     const r = await api('/perfil/correo', {method:'POST', body:JSON.stringify({correo: valor('mi-correo')})});
     S.yo.correo = r.correo;
-    render(true); toast(r.correo ? 'Correo guardado' : 'Correo retirado');
+    render(true, true); toast(r.correo ? 'Correo guardado' : 'Correo retirado');
   } catch(e) { toast(e.message); }
 }
 async function consent(canal, v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({[canal]: v})}); toast((canal === 'sms' ? 'SMS' : 'WhatsApp') + (v ? ' activado' : ' desactivado')); } catch (e) { toast(e.message); } }
 async function reactivarAvisosCorreo() {
-  try { await api('/perfil/avisos-correo', {method:'POST'}); render(true); toast('Volverá a recibir avisos por correo'); }
+  try { await api('/perfil/avisos-correo', {method:'POST'}); render(true, true); toast('Volverá a recibir avisos por correo'); }
   catch(e) { toast(e.message); }
 }
 async function guardarMiTelefono() {
@@ -586,7 +586,24 @@ function pintarNav() {
 }
 const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal, privacidad: vPrivacidad};
 let dibujo = 0;
-async function render(suave) {
+// Lo que la persona lleva escrito y todavía no guarda: campos con un valor distinto del que traían al dibujarse
+const claveCampo = e => e.id || (e.name ? e.name + '=' + e.value : '');
+function camposEditados(main) {
+  const editado = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' || e.value !== e.defaultValue;
+  return new Map([...main.querySelectorAll('input,textarea,select')].filter(e => claveCampo(e) && editado(e))
+    .map(e => [claveCampo(e), e.type === 'checkbox' ? e.checked : e.value]));
+}
+function reponerCampos(main, editados) {
+  main.querySelectorAll('input,textarea,select').forEach(e => {
+    const k = claveCampo(e);
+    if (!k || !editados.has(k)) return;
+    if (e.type === 'checkbox') { e.checked = editados.get(k); e.parentElement.classList.toggle('sel', e.checked); }
+    else e.value = editados.get(k);
+    if (e.id === 'rect-campo') mostrarRectificacion(e.value);
+  });
+}
+// suave: mantiene la posición, el foco y las secciones abiertas. conservar: además, lo escrito sin guardar.
+async function render(suave, conservar) {
   const version = ++dibujo;
   const main = document.getElementById('main');
   pintarNav();
@@ -600,7 +617,9 @@ async function render(suave) {
   let html;
   try { html = await VISTAS[v](); } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
   if (v !== S.view || version !== dibujo || !S.yo) return;
+  const editados = conservar ? camposEditados(main) : null;
   main.innerHTML = html;
+  if (editados) reponerCampos(main, editados);
   pintarCuenta();
   if (suave) { main.scrollTop = top; main.querySelectorAll('details').forEach((d, i) => { d.open = !!detalles[i]; }); }
   if (foco) { const el = document.getElementById(foco); if (el) el.focus({preventScroll: true}); }
