@@ -469,7 +469,8 @@ function misDatosHtml(y) {
   h += '<section class="card"><h3 class="ct">Mis consentimientos</h3>' +
     '<label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
     '<label class="sw" style="margin-top:10px"><span>Recibir avisos por SMS en mi teléfono personal</span><input type="checkbox" ' + (y.sms ? 'checked' : '') + ' onchange="consent(\'sms\',this.checked)"></label>' +
-    '<p class="mut">Cada canal tiene su propio consentimiento y puede retirarlo cuando quiera, con efecto inmediato. Los avisos por correo no dependen de un consentimiento: para dejar de recibirlos use Oposición.' + (aqui && !aqui.avisos_correo ? ' En este local ya no recibe avisos por correo.' : '') + '</p>' +
+    '<p class="mut">Cada canal tiene su propio consentimiento y puede retirarlo cuando quiera, con efecto inmediato. Los avisos por correo no dependen de un consentimiento: para dejar de recibirlos use Oposición.</p>' +
+    (aqui && !aqui.avisos_correo ? '<p>En este local no recibe avisos por correo, porque se acogió su oposición.</p><button class="btn sm sec" onclick="reactivarAvisosCorreo()">Volver a recibirlos</button>' : '') +
     (d ? blk('Historial', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' para ' + (c.canal === 'sms' ? 'SMS' : 'WhatsApp') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.') : '') + '</section>';
 
   const t = S.derecho || '';
@@ -560,6 +561,10 @@ async function guardarMiCorreo() {
   } catch(e) { toast(e.message); }
 }
 async function consent(canal, v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({[canal]: v})}); toast((canal === 'sms' ? 'SMS' : 'WhatsApp') + (v ? ' activado' : ' desactivado')); } catch (e) { toast(e.message); } }
+async function reactivarAvisosCorreo() {
+  try { await api('/perfil/avisos-correo', {method:'POST'}); render(true); toast('Volverá a recibir avisos por correo'); }
+  catch(e) { toast(e.message); }
+}
 async function guardarMiTelefono() {
   try {
     const r = await api('/perfil/telefono', {method:'POST', body:JSON.stringify({telefono:document.getElementById('mi-telefono').value})});

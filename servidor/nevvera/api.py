@@ -977,6 +977,20 @@ def crear_app(cfg=None, reloj=time.time):
                                servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
         return {"correo": correo}
 
+    @app.post("/api/perfil/avisos-correo")
+    def reactivar_avisos_correo(request: Request):
+        """El titular deshace su oposición y vuelve a recibir los avisos por correo de este local. Desactivarlos sí
+        exige la oposición, porque el dueño debe evaluarla."""
+        with escribir() as db:
+            u = usuario_de(db, request)
+            if not u.correo:
+                raise HTTPException(409, "Guarde primero su correo en Mis datos")
+            if not u.membresia.avisos_correo:
+                u.membresia.avisos_correo = True
+                servicio.registrar(db, "Datos personales", f"Avisos por correo reactivados por la persona N.º {u.id} "
+                                   "en este local", servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+        return {"avisos_correo": True}
+
     def normalizar_telefono(valor):
         """Normaliza teléfonos móviles chilenos a formato E.164 (+569XXXXXXXX)."""
         texto = (valor or '').strip()

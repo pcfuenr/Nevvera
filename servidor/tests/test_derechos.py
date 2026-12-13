@@ -329,3 +329,20 @@ def test_si_el_encargado_de_turno_queda_sin_canales_el_aviso_inicial_va_al_dueno
     env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
     avisos = [m for m in env.outbox() if "ALERTA" in m["texto"]]
     assert {m["destino"] for m in avisos} == {"usuario1@ejemplo.cl", "+56900000001"}       # sin esperar 10 min
+
+
+def test_tras_una_oposicion_el_titular_puede_volver_a_recibir_avisos_por_correo(env):
+    h = env.usuario()
+    sid = pedir(env, {"tipo": "oposicion", "tratamientos": ["correo"], "fundamento": "Uso WhatsApp"}).json()["id"]
+    env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={})
+    env.c.post("/api/perfil/correo", headers=h, json={"correo": ""})
+    assert env.c.post("/api/perfil/avisos-correo", headers=h).status_code == 409           # no hay a dónde enviarlos
+    env.c.post("/api/perfil/correo", headers=h, json={"correo": "javiera@ejemplo.cl"})
+    with env.db() as db:
+        assert servicio.membresia_en(db, 2, 1).avisos_correo is False                      # guardar el correo no basta
+    for _ in range(2):
+        assert env.c.post("/api/perfil/avisos-correo", headers=h).json() == {"avisos_correo": True}
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
+    assert "javiera@ejemplo.cl" in {m["destino"] for m in env.outbox() if "ALERTA" in m["texto"]}
+    assert sum("Avisos por correo reactivados" in t for t in textos_bitacora(env)) == 1
+    assert bitacora_integra(env)
