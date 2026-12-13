@@ -6,7 +6,7 @@ Sistema de monitoreo continuo de la cadena de frío con alerta temprana para com
 
 - **Ingesta resiliente:** API REST autenticada por nodo con idempotencia `(nodo, seq)` y buffer circular de 24 h (2.900 lecturas) en el ESP32 ante cortes de red.
 - **Detección automática:** excursión sostenida según tolerancia configurable, deriva temprana mediante CUSUM tabular sobre medias horarias y alerta de silencio («sin datos») en ≤ 5 min.
-- **Notificaciones y escalamiento:** envío en paralelo por WhatsApp Cloud API, SMS (Vonage) y correo SMTP/TLS, con consentimiento separado por canal y escalamiento automático a los 10 min según el horario de cada encargado.
+- **Notificaciones y escalamiento:** envío en paralelo por WhatsApp Cloud API, SMS (Vonage) y correo SMTP/TLS, con consentimiento separado para WhatsApp y SMS, y escalamiento automático a los 10 min según el horario de cada encargado.
 - **Alarma local sincronizada:** LED y buzzer en el nodo ESP32 con límite, tolerancia y silencio sincronizados desde el panel.
 - **Panel móvil (PWA) y control de acceso:** roles por local (Dueño con 2FA TOTP, Encargado y Lector), gráficos de 24 h y 7 días, panel de operación de ingesta y gestión de derechos de datos personales (Ley 21.719).
 - **Integridad y respaldos:** bitácora de solo agregado con hash SHA-256, reportes CSV con verificación de integridad y respaldos diarios cifrados con AES-256-GCM (con soporte para copia externa en Azure Blob Storage).
@@ -20,6 +20,7 @@ Sistema de monitoreo continuo de la cadena de frío con alerta temprana para com
 | `pruebas_panel/` | Pruebas extremo a extremo del panel en navegador con Playwright. |
 | `simulador/` | Simulador de nodos para desarrollo y pruebas locales (escenarios `normal`, `deriva`, `excursion`, `silencio` y `corte`). |
 | `mediciones/` | Scripts de benchmarking y evaluación técnica (carga de ingesta, detección CUSUM, disponibilidad, respaldos, latencia de notificaciones, despliegue y usabilidad). |
+| `docs/` | Despliegue en el VPS, respaldos, migraciones, datos personales (Ley 21.719), derechos de los titulares y registro de defectos. |
 | `LICENSE` | Licencia MIT del proyecto. |
 | `THIRD_PARTY_LICENSES.md` | Inventario de licencias SPDX de dependencias directas, transitivas, imágenes Docker y firmware. |
 
@@ -36,20 +37,27 @@ El panel queda disponible en `http://localhost:8000` (y `https://localhost:8443`
 
 ### Producción
 
-Copiar `servidor/.env.ejemplo` a `servidor/.env`, completar las credenciales y variables de entorno, y levantar con:
+Los pasos completos están en `docs/despliegue_vps.md`. En resumen:
 
 ```bash
 cd servidor
-docker compose -f docker-compose.yml -f docker-compose.produccion.yml up -d --build
+cp .env.ejemplo .env      # completar las credenciales y las variables de entorno
+
+# Clave de los respaldos: crearla antes del primer "up" y guardar una copia fuera del servidor
+docker compose run --rm --no-deps -v "$PWD/secretos:/secretos" app python -m nevvera.respaldo clave /secretos/respaldo.key
+
+alias nv='docker compose -f docker-compose.yml -f docker-compose.produccion.yml --profile respaldo'
+nv up -d --build
 ```
+
+En producción usar siempre `nv`: `docker compose` sin el archivo de producción recrea la aplicación en modo demo, con claves de prueba y otra clave de base de datos.
 
 ### Solicitudes de derechos de la plataforma
 
 Las solicitudes de los dueños (Ley 21.719) no llegan a la bandeja de ningún local: las atiende el operador desde el servidor.
 
 ```bash
-cd servidor
-alias nv='docker compose -f docker-compose.yml -f docker-compose.produccion.yml'
+# desde servidor/, con el alias nv de la sección Producción
 nv exec app python -m nevvera.derechos listar
 nv exec app python -m nevvera.derechos ver 12
 nv exec app python -m nevvera.derechos revisar 12
@@ -60,8 +68,10 @@ nv exec app python -m nevvera.derechos rechazar 12 "Motivo del rechazo"
 
 ### Respaldos cifrados y verificación de reportes
 
+En producción los respaldos diarios (AES-256-GCM) ya quedan activos con `nv`. Ver `docs/respaldos.md`.
+
 ```bash
-# Generar clave de respaldo y levantar el servicio diario de respaldos cifrados (AES-256-GCM)
+# En desarrollo: generar la clave y levantar el servicio de respaldos
 cd servidor
 python -m nevvera.respaldo clave secretos/respaldo.key
 docker compose --profile respaldo up -d --build

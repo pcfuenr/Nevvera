@@ -8,7 +8,8 @@ Cómo ejerce una persona sus derechos sobre sus datos personales en Nevvera (Ley
 |---|---|---|
 | Ver todo lo que se guarda de uno (accesos, contacto, consentimientos, solicitudes) | Mi local › Mis datos personales › Mis datos (`GET /api/mis-datos`) | No. Es solo lectura y no deja registro |
 | Cambiar o borrar el correo | Mis datos (`POST /api/perfil/correo`) | No. Queda en la bitácora sin el valor |
-| Cambiar o borrar el teléfono | Mis datos (`POST /api/perfil/telefono`) | No. Queda en la bitácora sin el valor |
+| Cambiar o borrar el teléfono | Mis datos (`POST /api/perfil/telefono`) | No. Queda en la bitácora sin el valor. Al borrarlo se retiran los consentimientos de WhatsApp y SMS |
+| Volver a recibir avisos por correo tras una oposición acogida | Mis consentimientos (`POST /api/perfil/avisos-correo`) | No. Efecto inmediato y queda en la bitácora |
 | Otorgar o retirar el consentimiento de WhatsApp o SMS | Mis consentimientos (`POST /api/consentimiento`) | No. Efecto inmediato y queda en el historial |
 | Acceso formal, rectificación, supresión y oposición | Mis derechos (`POST /api/derechos`) | Sí |
 
@@ -26,7 +27,7 @@ El inventario de `docs/cumplimiento_ley_21719.md` define al comercio como respon
 - Un dueño nunca ve ni resuelve su propia solicitud, aunque el local tenga otros dueños.
 - Un dueño solo ve las solicitudes de su local. Las de otro local o de la plataforma responden 404.
 - El operador solo atiende las solicitudes de la plataforma. Las de un local las resuelve su dueño.
-- El correo de aviso no nombra a nadie: indica el tipo y el número de la solicitud y remite al panel.
+- El correo de aviso no nombra a nadie: indica el tipo y el número de la solicitud, y remite a la bandeja del panel o, si es para el operador, al comando del servidor.
 
 **Pendiente de confirmar con la organización:**
 
@@ -50,7 +51,8 @@ cualquier estado abierto ──► rechazada (con fundamento)
 - No puede haber dos solicitudes abiertas del mismo derecho, de la misma persona, en el mismo local.
 - El plazo es de 30 días corridos. La bandeja avisa desde el día 20 y marca el vencimiento.
 - Cada paso queda en `solicitud_evento` (quién, cuándo y con qué texto), visible para el titular y para quien atiende. También queda en la bitácora encadenada, que cita a las personas por número y nunca guarda los valores pedidos.
-- El titular recibe un correo cuando le piden antecedentes y cuando su solicitud se atiende o se rechaza.
+- El titular recibe un correo cuando le piden antecedentes y cuando su solicitud se atiende o se rechaza. El correo lo remite al panel. Si ya no tiene acceso a ningún local no puede entrar, así que el correo lleva la respuesta completa; si la solicitud borró su correo, esa respuesta sale una última vez a la dirección que tenía.
+- No se piden antecedentes a quien ya no tiene acceso, porque no podría responder.
 
 ## 4. Flujo de cada derecho
 
@@ -76,11 +78,11 @@ El titular elige uno o más alcances, y el formulario muestra la consecuencia de
 
 | Alcance | Efecto al atenderla |
 |---|---|
-| Borrar el teléfono | Se borra. Deja de recibir WhatsApp y SMS en todos sus locales |
+| Borrar el teléfono | Se borra y se retiran los consentimientos de WhatsApp y SMS. Deja de recibirlos en todos sus locales, aunque después se cargue otro número |
 | Borrar el correo | Se borra. Deja de recibir avisos y resultados por correo |
 | Terminar el acceso a este local | La membresía queda inactiva y se cierran sus sesiones ahí. Si no le queda acceso a ningún local, a los 30 días se seudonimiza (nombre reemplazado, correo y teléfono borrados) |
 
-- Un dueño no puede pedir terminar su propio acceso, porque el local quedaría sin dueño.
+- El único dueño de un local no puede pedir terminar su propio acceso, porque el local quedaría sin dueño. Si hay otro dueño, sí puede.
 - No se borran las alertas, la bitácora, el historial de consentimientos ni las solicitudes. Acreditan el control sanitario y la respuesta al titular, y citan a la persona por número.
 - El responsable puede acoger solo una parte, pero debe explicar en la resolución por qué no acoge el resto.
 
@@ -92,10 +94,11 @@ El titular elige solo los tratamientos que hoy recibe:
 |---|---|---|
 | Avisos por WhatsApp | Consentimiento | Se retira ese consentimiento y queda en el historial. También se puede retirar al instante en Mis consentimientos |
 | Avisos por SMS | Consentimiento | Igual que WhatsApp |
-| Avisos por correo de este local | Interés legítimo del comercio o contrato | `membresia.avisos_correo` pasa a falso: deja de recibir alertas por correo solo en ese local. El correo no se borra |
+| Avisos por correo de este local | Interés legítimo del comercio o contrato | `membresia.avisos_correo` pasa a falso: deja de recibir alertas por correo solo en ese local. El correo no se borra y el titular puede reactivarlos en Mis consentimientos |
 
 - La oposición al correo exige un fundamento, porque el responsable debe ponderarla frente a la protección de la cadena de frío.
 - Solo se desactiva lo pedido y acogido: oponerse a WhatsApp no toca el SMS.
+- Si el encargado de turno queda sin ningún canal activo, el aviso inicial de una alerta va directo al dueño, sin esperar el escalamiento.
 - El registro de acciones en la bitácora no admite oposición y el formulario lo explica.
 
 ## 5. Bandeja de la plataforma
@@ -106,13 +109,13 @@ Desde `servidor/`, con las mismas variables de entorno del servicio:
 python -m nevvera.derechos listar
 python -m nevvera.derechos ver 12
 python -m nevvera.derechos revisar 12
-python -m nevvera.derechos antecedentes 12 "Adjunte una copia de su carnet"
-python -m nevvera.derechos resolver 12 "Corregido según el carnet" --nombre "Nombre Correcto"
+python -m nevvera.derechos antecedentes 12 "Indique su nombre completo, tal como debe quedar"
+python -m nevvera.derechos resolver 12 "Corregido según su respuesta" --nombre "Nombre Correcto"
 python -m nevvera.derechos resolver 13 "El correo es el canal de alertas del local" --acoger telefono
 python -m nevvera.derechos rechazar 14 "Fundamento"
 ```
 
-En la bitácora, las acciones del operador figuran como "Nevvera (operador de la plataforma)".
+En la bitácora, las acciones del operador figuran como "Nevvera (operador de la plataforma)". No pedir copias del carnet ni el RUT: Nevvera no guarda esos datos.
 
 ## 6. Datos y privacidad
 

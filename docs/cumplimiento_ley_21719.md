@@ -47,7 +47,7 @@ El rol se toma de la membresía de la persona en el local de su sesión. Una per
 | Cambiar su consentimiento de WhatsApp | `POST /api/consentimiento` | Sí | Sí | Sí | `test_integridad_y_seguridad.py` |
 | Ejercer sus derechos, ver sus solicitudes y responder antecedentes | `POST/GET /api/derechos`, `POST /api/derechos/{id}/responder` | Sí (la atiende la plataforma) | Sí | Sí | `test_derechos.py` |
 | Atender las solicitudes del personal del local | `GET /api/derechos/pendientes`, `POST /api/derechos/{id}/revisar`, `antecedentes`, `resolver`, `rechazar` | Sí, salvo las propias | No (403) | No (403) | `test_derechos.py` |
-| Cambiar su propio correo y teléfono sin solicitud | `POST /api/perfil/correo`, `/api/perfil/telefono` | Sí | Sí | Sí | `test_derechos.py`, `test_membresia.py` |
+| Cambiar su propio correo y teléfono, y volver a recibir avisos por correo, sin solicitud | `POST /api/perfil/correo`, `/api/perfil/telefono`, `/api/perfil/avisos-correo` | Sí | Sí | Sí | `test_derechos.py`, `test_membresia.py` |
 | Ver sus datos ("Ver mis datos", sin crear una solicitud ni un registro en la bitácora) | `GET /api/mis-datos` | Sí | Sí | Sí | `test_datos_personales.py` |
 | Cambiar de local | `POST /api/auth/local` | Si tiene membresía activa en ese local | Igual | Igual | `test_membresia.py` |
 
