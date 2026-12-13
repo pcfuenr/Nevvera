@@ -2,10 +2,11 @@
 asignación del responsable, bandeja del operador, avisos, aislamiento entre locales y conservación del historial."""
 import json
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
-from nevvera import derechos, servicio
-from nevvera.modelos import Consentimiento, Evento, Local, Membresia, SolicitudDerecho, SolicitudEvento, Usuario
+from nevvera import derechos, recuperar, servicio
+from nevvera.modelos import (Consentimiento, Evento, Local, Membresia, Notificacion, SolicitudDerecho, SolicitudEvento,
+                             Usuario)
 from tests.conftest import T0
 
 NOMBRE = {"tipo": "rectificacion", "campo": "nombre", "valor_correcto": "Javiera Soto Pérez"}
@@ -403,3 +404,27 @@ def test_borrar_solo_el_correo_no_escribe_mas_a_esa_direccion(env):
     sid = pedir(env, {"tipo": "supresion", "alcances": ["correo"]}).json()["id"]
     env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={})
     assert "usuario2@ejemplo.cl" not in {m["destino"] for m in env.outbox()}       # ve el resultado en el panel
+
+
+# Consola del operador
+
+def test_acoger_vacio_en_la_consola_no_acoge_todo(env, capsys):
+    sid = pedir(env, {"tipo": "supresion", "alcances": ["telefono", "correo"]}, "dueno").json()["id"]
+    assert derechos.main(["resolver", str(sid), "Se mantiene el correo", "--acoger", ""], app=env.app) == 1
+    assert "Indique qué se acoge" in capsys.readouterr().err
+    with env.db() as db:
+        persona = db.get(Usuario, 1)
+        assert persona.telefono and persona.correo and db.get(SolicitudDerecho, sid).estado == "recibida"
+
+
+def test_la_consola_no_repite_avisos_que_el_servidor_esta_enviando(env, monkeypatch, capsys):
+    for variable, valor in (("DATABASE_URL", env.cfg.database_url), ("NEVVERA_OUTBOX", env.cfg.outbox),
+                            ("NEVVERA_SECRET_KEY_FILE", env.cfg.secret_key_file), ("NEVVERA_DEV", "0")):
+        monkeypatch.setenv(variable, valor)
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
+    enviados = len(env.outbox())
+    with env.db() as db:                          # como se ve la base mientras el aviso todavía está saliendo
+        db.execute(delete(Notificacion))
+        db.commit()
+    assert enviados and derechos.main(["listar"]) == 0 and recuperar.principal(["listar"]) == 0
+    assert len(env.outbox()) == enviados

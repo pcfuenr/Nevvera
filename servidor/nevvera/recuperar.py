@@ -72,7 +72,7 @@ def principal(argv=None):
     from .config import Config
     cfg = Config.desde_entorno()
     cfg.watchdog_segundos = 0
-    app = crear_app(cfg)
+    app = crear_app(cfg, reenviar_avisos=False)
     try:
         if args.accion == "listar":
             with app.state.escribir() as db:

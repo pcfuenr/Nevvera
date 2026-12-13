@@ -159,14 +159,15 @@ def _avisar_titular(db, s, hecho, en_panel, respuesta="", correo_previo=None):
 
 
 def _avisar_responsables(db, cfg, s, texto):
-    if s.responsable == PLATAFORMA:
-        _encolar_correo(db, getattr(cfg, "correo_operador", None), texto)
+    if s.responsable == PLATAFORMA:             # el operador no tiene bandeja en el panel
+        _encolar_correo(db, getattr(cfg, "correo_operador", None),
+                        f"{texto} Revísela en el servidor con python -m nevvera.derechos ver {s.id}")
         return
     if s.local_id is None:
         return
     for a in servicio.personas_del_local(db, s.local_id):
         if a.rol == "dueno" and a.id != s.usuario_id and a.correo:
-            _encolar_correo(db, a.correo, texto)
+            _encolar_correo(db, a.correo, f"{texto} Revísela en la bandeja de solicitudes del panel.")
 
 
 def responsable_para(acceso):
@@ -256,8 +257,7 @@ def crear(db, cfg, acceso, tipo, datos, ahora):
         informe = informe_acceso(db, acceso)
         return {**solicitud_dict(db, s, acceso.id), "solicitud": s.id, "datos": informe["datos"], "informe": informe}
     _avisar_responsables(db, cfg, s, f"Nueva solicitud de {TIPOS[tipo]} de datos personales (número {s.id}). "
-                                     f"Revísela en la bandeja de solicitudes del panel: el plazo es de {PLAZO_DIAS} "
-                                     "días corridos.")
+                                     f"El plazo es de {PLAZO_DIAS} días corridos.")
     return {**solicitud_dict(db, s, acceso.id), "solicitud": s.id}
 
 
@@ -287,8 +287,7 @@ def responder_antecedentes(db, cfg, sid, acceso, texto, ahora):
     _evento(db, s, "en_revision", servicio.actor_usuario(acceso), ahora, texto)
     servicio.registrar(db, "Solicitud de derecho", f"Antecedentes entregados en la solicitud {s.id}",
                        servicio.actor_usuario(acceso), ahora, s.local_id)
-    _avisar_responsables(db, cfg, s, f"El titular entregó los antecedentes de la solicitud {s.id}. Continúe la "
-                                     "revisión en la bandeja de solicitudes del panel.")
+    _avisar_responsables(db, cfg, s, f"El titular entregó los antecedentes de la solicitud {s.id}.")
     return s
 
 
@@ -567,7 +566,7 @@ def main(argv=None, app=None):
     if propia:
         from .api import crear_app
         from .config import Config
-        app = crear_app(Config.desde_entorno())
+        app = crear_app(Config.desde_entorno(), reenviar_avisos=False)
     cfg, ahora = app.state.cfg, int(app.state.reloj())
     try:
         with app.state.escribir() as db:
@@ -591,7 +590,7 @@ def main(argv=None, app=None):
             elif a.orden == "rechazar":
                 s = rechazar(db, cfg, a.id, None, a.motivo, ahora)
             else:
-                acoger = [x.strip() for x in a.acoger.split(",") if x.strip()] if a.acoger else None
+                acoger = [x.strip() for x in a.acoger.split(",") if x.strip()] if a.acoger is not None else None
                 s = resolver(db, cfg, a.id, None, {"resolucion": a.resolucion, "nombre": a.nombre, "acoger": acoger},
                              ahora)
             print(f"Solicitud {s.id}: {ESTADOS[s.estado]}")

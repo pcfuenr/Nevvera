@@ -178,7 +178,9 @@ class TelefonoIn(BaseModel):
     telefono: str | None = Field(None, max_length=32)
 
 
-def crear_app(cfg=None, reloj=time.time):
+def crear_app(cfg=None, reloj=time.time, reenviar_avisos=True):
+    """`reenviar_avisos=False` es para los comandos de consola (nevvera.derechos, nevvera.recuperar), que corren junto
+    al servidor: un aviso sin resultado guardado puede ser uno que el servidor está enviando en ese momento."""
     cfg = cfg or Config.desde_entorno()
     if cfg.database_url.endswith(":memory:"):
         engine = create_engine(cfg.database_url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
@@ -280,8 +282,9 @@ def crear_app(cfg=None, reloj=time.time):
     if cfg.dev:
         with escribir() as db:
             sembrar(db, cfg, demo=True)
-    with escribir() as db:
-        servicio.reenviar_pendientes(db, cfg, canales, int(app.state.reloj()))
+    if reenviar_avisos:
+        with escribir() as db:
+            servicio.reenviar_pendientes(db, cfg, canales, int(app.state.reloj()))
 
     def usuario_de(db, request, roles=None):
         clave = request.headers.get("x-api-key")
