@@ -142,10 +142,20 @@ def _encolar_correo(db, destino, texto):
         pendientes.append((destino, texto))
 
 
-def _avisar_titular(db, s, texto):
+def _puede_entrar(db, usuario_id):
+    return bool(servicio.membresias_activas(db, usuario_id))
+
+
+def _avisar_titular(db, s, hecho, en_panel, respuesta="", correo_previo=None):
+    """`hecho` cuenta qué pasó y `en_panel` dónde verlo. Quien ya no tiene acceso a ningún local no puede abrir el
+    panel: su correo lleva la respuesta misma y, si la solicitud borró la dirección, sale una última vez a la que tenía."""
     persona = db.get(Usuario, s.usuario_id)
-    if persona and persona.correo and persona.seudonimizado_ts is None:
-        _encolar_correo(db, persona.correo, texto)
+    if not persona or persona.seudonimizado_ts is not None:
+        return
+    if _puede_entrar(db, persona.id):
+        _encolar_correo(db, persona.correo, f"{hecho} {en_panel}")
+    else:
+        _encolar_correo(db, persona.correo or correo_previo, f"{hecho} {respuesta}".strip())
 
 
 def _avisar_responsables(db, cfg, s, texto):
@@ -310,13 +320,16 @@ def pedir_antecedentes(db, cfg, sid, acceso, texto, ahora):
     s = para_responsable(db, sid, acceso)
     if s.estado not in ("recibida", "en_revision"):
         raise ErrorDerecho(409, "Solo se piden antecedentes a una solicitud recibida o en revisión")
+    if not _puede_entrar(db, s.usuario_id):
+        raise ErrorDerecho(409, "La persona ya no tiene acceso al panel y no podría responder. Resuelva o rechace la "
+                                "solicitud con lo que tiene")
     texto = _texto(texto, 500, "qué antecedentes necesita", True)
     s.estado = "antecedentes"
     _evento(db, s, "antecedentes", _actor(acceso), ahora, texto)
     servicio.registrar(db, "Solicitud de derecho", f"Antecedentes pedidos al titular en la solicitud {s.id}",
                        _actor(acceso), ahora, s.local_id)
-    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} necesita antecedentes. Respóndalos en Mis "
-                           "datos personales del panel.")
+    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} necesita antecedentes.",
+                    "Respóndalos en Mis datos personales del panel.")
     return s
 
 
@@ -331,8 +344,8 @@ def rechazar(db, cfg, sid, acceso, motivo, ahora):
     servicio.registrar(db, "Solicitud de derecho",
                        f"Solicitud {s.id} de {s.tipo} rechazada para la persona N.º {s.usuario_id}",
                        _actor(acceso), ahora, s.local_id)
-    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} fue rechazada. Vea el motivo en Mis datos "
-                           "personales del panel.")
+    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} fue rechazada.",
+                    "Vea el motivo en Mis datos personales del panel.", f"Motivo: {motivo}")
     return s
 
 
@@ -346,6 +359,7 @@ def resolver(db, cfg, sid, acceso, datos, ahora):
     if s.estado not in ("recibida", "en_revision"):
         raise ErrorDerecho(409, "La solicitud ya fue atendida")
     persona = db.get(Usuario, s.usuario_id)
+    correo_previo = persona.correo
     detalle = detalle_de(s)
     nota = _texto(datos.get("resolucion"), LARGO_NOTA, "la resolución")
     actor = _actor(acceso)
@@ -372,8 +386,8 @@ def resolver(db, cfg, sid, acceso, datos, ahora):
     s.resolucion = " ".join(t for t in (nota, hecho) if t) or None
     _evento(db, s, "atendida", actor, ahora, s.resolucion)
     servicio.registrar(db, "Solicitud de derecho", bitacora, actor, ahora, s.local_id)
-    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} fue atendida. Vea el resultado en Mis datos "
-                           "personales del panel.")
+    _avisar_titular(db, s, f"Su solicitud {s.id} de {TIPOS[s.tipo]} fue atendida.",
+                    "Vea el resultado en Mis datos personales del panel.", f"Resultado: {s.resolucion}", correo_previo)
     return s
 
 

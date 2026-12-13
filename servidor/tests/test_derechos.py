@@ -372,3 +372,34 @@ def test_al_borrar_el_telefono_se_retiran_los_consentimientos_y_un_numero_nuevo_
     env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
     assert "+56987654321" not in {m["destino"] for m in env.outbox()}
     assert bitacora_integra(env)
+
+
+def test_quien_pierde_el_acceso_recibe_la_respuesta_completa_por_correo(env):
+    h, dueno = env.usuario(), env.usuario("dueno")
+    sid = pedir(env, {"tipo": "supresion", "alcances": ["correo", "acceso_local"]}).json()["id"]
+    r = env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno, json={"resolucion": "Gracias por su trabajo"})
+    assert r.status_code == 200 and env.c.get("/api/derechos", headers=h).status_code == 401     # ya no puede entrar
+    ultimo = [m for m in env.outbox() if m["canal"] == "correo"][-1]
+    assert ultimo["destino"] == "usuario2@ejemplo.cl"                      # la dirección que tenía: después se borró
+    assert "Gracias por su trabajo" in ultimo["texto"] and "correo borrado" in ultimo["texto"]
+    assert "panel" not in ultimo["texto"]
+    with env.db() as db:
+        assert db.get(Usuario, 2).correo is None
+
+
+def test_rechazo_y_antecedentes_cuando_la_persona_ya_no_tiene_acceso(env):
+    dueno = env.usuario("dueno")
+    sid = pedir(env, NOMBRE).json()["id"]
+    membresia = next(m["id"] for m in env.c.get("/api/miembros", headers=dueno).json() if m["nombre"] == "Javiera Soto")
+    env.c.post(f"/api/miembros/{membresia}/revocar", headers=dueno)
+    r = env.c.post(f"/api/derechos/{sid}/antecedentes", headers=dueno, json={"texto": "¿Segundo apellido?"})
+    assert r.status_code == 409 and "no podría responder" in r.json()["detail"]
+    env.c.post(f"/api/derechos/{sid}/rechazar", headers=dueno, json={"motivo": "Falta respaldo"})
+    ultimo = [m for m in env.outbox() if m["canal"] == "correo"][-1]
+    assert ultimo["destino"] == "usuario2@ejemplo.cl" and "Motivo: Falta respaldo" in ultimo["texto"]
+
+
+def test_borrar_solo_el_correo_no_escribe_mas_a_esa_direccion(env):
+    sid = pedir(env, {"tipo": "supresion", "alcances": ["correo"]}).json()["id"]
+    env.c.post(f"/api/derechos/{sid}/resolver", headers=env.usuario("dueno"), json={})
+    assert "usuario2@ejemplo.cl" not in {m["destino"] for m in env.outbox()}       # ve el resultado en el panel

@@ -423,7 +423,7 @@ const TONO_SOLICITUD = {recibida: 'gray', en_revision: 'teal', antecedentes: 'wa
 const ALCANCES = [
   ['telefono', 'Borrar mi teléfono personal', 'Dejará de recibir avisos por WhatsApp y SMS en todos sus locales, y se retiran esos consentimientos.'],
   ['correo', 'Borrar mi correo', 'Dejará de recibir avisos por correo, también el resultado de sus solicitudes.'],
-  ['acceso_local', 'Terminar mi acceso a este local', 'No podrá entrar a este local ni recibirá sus avisos. Si no le queda acceso a ningún local, a los 30 días su nombre se reemplaza por un número y se borran su correo y su teléfono.']];
+  ['acceso_local', 'Terminar mi acceso a este local', 'No podrá entrar a este local ni recibirá sus avisos. Si no le queda acceso a ningún local, el resultado de esta solicitud le llegará por correo y a los 30 días su nombre se reemplaza por un número y se borran su correo y su teléfono.']];
 const TRATAMIENTOS = [
   ['whatsapp', 'Avisos por WhatsApp', 'Se basan en su consentimiento: también puede retirarlo al instante en Mis consentimientos.'],
   ['sms', 'Avisos por SMS', 'Se basan en su consentimiento: también puede retirarlo al instante en Mis consentimientos.'],
