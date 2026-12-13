@@ -109,3 +109,16 @@ def test_tomar_en_revision_no_borra_lo_que_el_dueno_lleva_escrito(url, pagina):
     expect(pagina.get_by_text("Solicitud resuelta")).to_be_visible()
     s = pagina.request.get(f"{url}/api/derechos", headers={"x-api-key": "encargado2-demo"})
     assert s.ok and "acceso al local terminado" not in s.json()[0]["resolucion"]      # sigue con acceso
+
+
+def test_al_enviar_una_solicitud_el_formulario_se_cierra(url, pagina):
+    entrar(pagina, "Solo lectura")
+    pagina.get_by_role("button", name="Local", exact=True).click()
+    tipo = pagina.locator("#derecho-tipo")
+    tipo.select_option("rectificacion")
+    pagina.locator("#rect-campo").select_option("nombre")
+    pagina.locator("#rect-valor").fill("Diego Fuentes Rojas")
+    pagina.get_by_role("button", name="Enviar solicitud de rectificación").click()
+    expect(pagina.get_by_text("Corregir el nombre «Diego Fuentes» por «Diego Fuentes Rojas»")).to_be_visible()
+    expect(pagina.locator("#rect-campo")).to_have_count(0)
+    expect(tipo).to_have_value("")

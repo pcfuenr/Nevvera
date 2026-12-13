@@ -589,7 +589,8 @@ let dibujo = 0;
 // Lo que la persona lleva escrito y todavía no guarda: campos con un valor distinto del que traían al dibujarse
 const claveCampo = e => e.id || (e.name ? e.name + '=' + e.value : '');
 function camposEditados(main) {
-  const editado = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.tagName === 'SELECT' || e.value !== e.defaultValue;
+  const inicial = e => e.tagName === 'SELECT' ? ([...e.options].find(o => o.defaultSelected) || e.options[0] || {}).value : e.defaultValue;
+  const editado = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.value !== inicial(e);
   return new Map([...main.querySelectorAll('input,textarea,select')].filter(e => claveCampo(e) && editado(e))
     .map(e => [claveCampo(e), e.type === 'checkbox' ? e.checked : e.value]));
 }
@@ -597,7 +598,7 @@ function reponerCampos(main, editados) {
   main.querySelectorAll('input,textarea,select').forEach(e => {
     const k = claveCampo(e);
     if (!k || !editados.has(k)) return;
-    if (e.type === 'checkbox') { e.checked = editados.get(k); e.parentElement.classList.toggle('sel', e.checked); }
+    if (e.type === 'checkbox') { e.checked = editados.get(k); if (e.name) e.parentElement.classList.toggle('sel', e.checked); }
     else e.value = editados.get(k);
     if (e.id === 'rect-campo') mostrarRectificacion(e.value);
   });
