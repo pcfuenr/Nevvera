@@ -1,86 +1,128 @@
 # Nevvera
 
-Monitoreo de la cadena de frío para pymes de alimentos: los nodos ESP32 envían la temperatura, el servidor detecta excursiones, deriva (CUSUM) y silencio, avisa por WhatsApp y correo, y el encargado confirma desde una PWA. Todo queda en una bitácora encadenada con SHA-256.
+Sistema de monitoreo continuo de la cadena de frío con alerta temprana para comercios de alimentos. Los nodos ESP32 envían lecturas de temperatura cada 30 segundos, el servidor detecta excursiones sobre el límite, derivas lentas (CUSUM con filtro de pendiente) y cortes de comunicación, notifica por WhatsApp, SMS y correo con escalamiento según horario por persona, y permite confirmar y registrar acciones desde una aplicación web móvil (PWA). Todos los eventos quedan registrados en una bitácora encadenada con SHA-256 y son exportables en reportes CSV verificables.
 
-Proyecto Informático 2026-2, DIICC UdeC, grupo G10.
+## Funcionalidades principales
 
-## Estructura
+- **Ingesta resiliente:** API REST autenticada por nodo con idempotencia `(nodo, seq)` y buffer circular de 24 h (2.900 lecturas) en el ESP32 ante cortes de red.
+- **Detección automática:** excursión sostenida según tolerancia configurable, deriva temprana mediante CUSUM tabular sobre medias horarias y alerta de silencio («sin datos») en ≤ 5 min.
+- **Notificaciones y escalamiento:** envío en paralelo por WhatsApp Cloud API, SMS (Vonage) y correo SMTP/TLS, con consentimiento separado para WhatsApp y SMS, y escalamiento automático a los 10 min según el horario de cada encargado.
+- **Alarma local sincronizada:** LED y buzzer en el nodo ESP32 con límite, tolerancia y silencio sincronizados desde el panel.
+- **Panel móvil (PWA) y control de acceso:** roles por local (Dueño con 2FA TOTP, Encargado y Lector), gráficos de 24 h y 7 días, panel de operación de ingesta y gestión de derechos de datos personales (Ley 21.719).
+- **Integridad y respaldos:** bitácora de solo agregado con hash SHA-256, reportes CSV con verificación de integridad y respaldos diarios cifrados con AES-256-GCM (con soporte para copia externa en Azure Blob Storage).
 
-| Carpeta | Contenido |
+## Estructura del repositorio
+
+| Ruta | Contenido |
 |---|---|
-| `servidor/` | API FastAPI + PostgreSQL, motor CUSUM, vigilante, alertas, PWA (`nevvera/static`) y pruebas (`tests/`). Incluye `Dockerfile` y `docker-compose.yml`. |
-| `firmware/` | Firmware del nodo ESP32 + DS18B20 (buffer circular de 24 h y alarma local) y sus pruebas en el PC. |
-| `pruebas_panel/` | Prueba del panel en el navegador (Playwright): el encargado recibe una alerta y registra la acción. |
-| `simulador/` | Simulador de los nodos de un local (escenarios normal, deriva, excursión, silencio y corte). Datos simulados. |
-| `mediciones/carga/` | Prueba de carga a escala de 120 nodos y sus resultados (requisitos 1 y 2). |
-| `mediciones/poc1_deteccion/` | PoC-1: generador físico de un refrigerador y evaluación del CUSUM (recall, anticipación, falsas alarmas). |
-| `mediciones/confiabilidad/` | Modelo de disponibilidad serie-paralelo de la cadena de aviso (requisito 4), con sensibilidad y simulación Monte Carlo. Valores supuestos. |
-| `mediciones/respaldo/` | Tiempo de respaldo y restauración cifrados con 30 días de 120 nodos. Datos sintéticos. |
-| `mediciones/usabilidad/` | Prueba con 3 a 5 usuarios de RNF-U-2 (confirmar una alerta en 90 s): protocolo, script que dispara la alerta, planilla y resumen. Mientras tanto, una estimación KLM y un recorrido experto (`evaluacion.md`), que no reemplazan a la prueba. |
-| `mediciones/despliegue/` | Tiempos de despliegue reales del CI en el VPS y medición de la reversa (RNF-P-3). |
-| `docs/defectos.md` | Registro de defectos corregidos y pendientes abiertos. |
-| `docs/migraciones.md` | Migraciones de la base con Alembic y cómo agregar una. |
-| `docs/respaldos.md` | Respaldos cifrados: puesta en marcha, restauración y simulacro. |
-| `docs/despliegue_vps.md` | Despliegue en un VPS con HTTPS real (`docker-compose.produccion.yml`) y medición de carga remota. |
-| `docs/cumplimiento_ley_21719.md` | Inventario de datos personales, matriz de roles, derechos de los titulares y brechas. |
+| `servidor/` | API FastAPI + PostgreSQL/SQLite, motor CUSUM, vigilante, canales de aviso, migraciones Alembic, PWA (`nevvera/static/`), respaldos cifrados y pruebas (`tests/`). Incluye `Dockerfile`, `docker-compose.yml` y `docker-compose.produccion.yml`. |
+| `firmware/` | Firmware del nodo ESP32 (buffer circular de 24 h, sincronización de reglas, alarma local con LED/buzzer) y suite de pruebas unitarias en C++. |
+| `pruebas_panel/` | Pruebas extremo a extremo del panel en navegador con Playwright. |
+| `simulador/` | Simulador de nodos para desarrollo y pruebas locales (escenarios `normal`, `deriva`, `excursion`, `silencio` y `corte`). |
+| `mediciones/` | Scripts de benchmarking y evaluación técnica (carga de ingesta, detección CUSUM, disponibilidad, respaldos, latencia de notificaciones, despliegue y usabilidad). |
+| `docs/` | Despliegue en el VPS, respaldos, migraciones, datos personales (Ley 21.719), derechos de los titulares y registro de defectos. |
+| `LICENSE` | Licencia MIT del proyecto. |
+| `THIRD_PARTY_LICENSES.md` | Inventario de licencias SPDX de dependencias directas, transitivas, imágenes Docker y firmware. |
 
-## Cómo correrlo
+## Cómo ejecutarlo
+
+### Desarrollo local (Docker Compose)
 
 ```bash
-# Servidor + PostgreSQL
-cd servidor && docker compose up --build        # http://localhost:8000 y HTTPS en https://localhost:8443
+cd servidor
+docker compose up --build
+```
 
-# Respaldo cifrado diario (requiere la clave, ver docs/respaldos.md)
-cd servidor && python -m nevvera.respaldo clave secretos/respaldo.key && docker compose --profile respaldo up -d --build
+El panel queda disponible en `http://localhost:8000` (y `https://localhost:8443` mediante Caddy).
 
-# Verificar que un reporte CSV no fue alterado (sale con código 0 si es íntegro). Fuera de línea solo revisa que el
-# código calce con el contenido; la verificación completa es POST /api/reporte/verificar, que además lo compara con
-# los reportes que emitió el servidor.
-cd servidor && python -m nevvera.verificar_reporte nevvera_reporte.csv
+### Producción
 
-# Pruebas del servidor (con cobertura)
-cd servidor && pip install -r requirements-dev.txt && pytest --cov=nevvera
+Los pasos completos están en `docs/despliegue_vps.md`. En resumen:
 
-# Las mismas pruebas en PostgreSQL
+```bash
+cd servidor
+cp .env.ejemplo .env      # completar las credenciales y las variables de entorno
+
+# Clave de los respaldos: crearla antes del primer "up" y guardar una copia fuera del servidor
+docker compose run --rm --no-deps -v "$PWD/secretos:/secretos" app python -m nevvera.respaldo clave /secretos/respaldo.key
+
+alias nv='docker compose -f docker-compose.yml -f docker-compose.produccion.yml --profile respaldo'
+nv up -d --build
+```
+
+En producción usar siempre `nv`: `docker compose` sin el archivo de producción recrea la aplicación en modo demo, con claves de prueba y otra clave de base de datos.
+
+### Solicitudes de derechos de la plataforma
+
+Las solicitudes de los dueños (Ley 21.719) no llegan a la bandeja de ningún local: las atiende el operador desde el servidor.
+
+```bash
+# desde servidor/, con el alias nv de la sección Producción
+nv exec app python -m nevvera.derechos listar
+nv exec app python -m nevvera.derechos ver 12
+nv exec app python -m nevvera.derechos revisar 12
+nv exec app python -m nevvera.derechos antecedentes 12 "Qué falta para resolver"
+nv exec app python -m nevvera.derechos resolver 12 "Respuesta para el titular"   # opciones: --nombre, --acoger
+nv exec app python -m nevvera.derechos rechazar 12 "Motivo del rechazo"
+```
+
+### Respaldos cifrados y verificación de reportes
+
+En producción los respaldos diarios (AES-256-GCM) ya quedan activos con `nv`. Ver `docs/respaldos.md`.
+
+```bash
+# En desarrollo: generar la clave y levantar el servicio de respaldos
+cd servidor
+python -m nevvera.respaldo clave secretos/respaldo.key
+docker compose --profile respaldo up -d --build
+
+# Verificar integridad de un reporte CSV exportado (código 0 si es íntegro)
+python -m nevvera.verificar_reporte nevvera_reporte.csv
+```
+
+Para verificación completa contra los reportes emitidos por el servidor, usar `POST /api/reporte/verificar`.
+
+### Pruebas y calidad
+
+```bash
+# Servidor (SQLite) con cobertura
+cd servidor
+pip install -r requirements-dev.txt
+pytest --cov=nevvera
+
+# Servidor contra PostgreSQL
 NEVVERA_TEST_DB=postgresql+psycopg://usuario:clave@localhost:5432/base pytest --cov=nevvera
 
-# Pruebas del panel en Chromium (ver pruebas_panel/README.md)
-cd pruebas_panel && pip install -r requirements.txt && python -m playwright install chromium && python -m pytest -q
+# Linter
+ruff check .
 
-# Simulador (desde la raíz del repo, con el servidor arriba). Ver la sección Simulación
-python simulador/simulador_nodos.py --escenario excursion --vivo
+# Panel web (Playwright / Chromium)
+cd pruebas_panel
+pip install -r requirements.txt
+python -m playwright install chromium
+python -m pytest -q
 
-# Prueba de carga (desde la raíz del repo). Contra un servidor desplegado: --servidor https://dominio
-python mediciones/carga/prueba_carga.py --db sqlite
-
-# Medición de respaldo y restauración (borra la base indicada, usar una de prueba)
-python mediciones/respaldo/medir_respaldo.py --url postgresql+psycopg://usuario@localhost:5432/prueba --dias 30
-
-# Modelo de disponibilidad (desde la raíz del repo, solo biblioteca estándar)
-python mediciones/confiabilidad/modelo_disponibilidad.py
-
-# Pruebas del firmware en el PC
-cd firmware/test && g++ -std=c++17 -Wall -o test_firmware test_firmware.cpp && ./test_firmware
+# Firmware (pruebas unitarias en C++)
+cd firmware/test
+g++ -std=c++17 -Wall -Wextra -o test_firmware test_firmware.cpp && ./test_firmware
 ```
 
-Las pruebas del servidor (SQLite y PostgreSQL) y del firmware corren solas en GitHub Actions con cada push (`.github/workflows/ci.yml`).
+La integración continua ejecuta las pruebas del servidor (SQLite y PostgreSQL), el linter, el firmware y las pruebas E2E del panel en cada push (`.github/workflows/ci.yml`).
 
-## Simulación
+## Simulador de nodos
 
-Como todavía no hay sensores reales instalados, un **simulador hace de los 4 nodos** del local (cámara, congelador, vitrina de carnes y vitrina de pescados). Manda una temperatura cada 30 segundos al servidor, igual que lo haría un ESP32. Los datos son inventados: hay que decirlo al mostrarlos.
-
-### Cambiar los valores mientras corre
-
-Con el simulador corriendo en vivo, desde la raíz del repo:
+Para desarrollo y pruebas sin hardware conectado, el simulador emula 4 equipos (`camara`, `congelador`, `carnes` y `pescados`) enviando lecturas cada 30 segundos:
 
 ```bash
-python3 simulador/control.py carnes 7.5      # la vitrina de carnes sube a 7,5 °C
-python3 simulador/control.py pescados apagar # la vitrina de pescados deja de enviar
-python3 simulador/control.py todo normal     # todo vuelve a la normalidad
+# Ejecutar en vivo contra el servidor local
+python simulador/simulador_nodos.py --escenario normal --vivo
+
+# Modificar el estado en caliente desde otra terminal
+python simulador/control.py carnes 7.5       # sube la vitrina de carnes a 7,5 °C
+python simulador/control.py pescados apagar  # simula pérdida de conexión
+python simulador/control.py todo normal      # vuelve todos los equipos a rango normal
 ```
 
-El panel lo muestra en menos de 30 segundos. Los nombres son `camara`, `congelador`, `carnes` y `pescados`.
+## Licencia
 
-### Antes de la demo
-
-La alerta de temperatura aparece cuando el equipo lleva su **tolerancia** sobre el límite: 15 minutos por defecto y 5 como mínimo. No se alcanza a ver en vivo, así que conviene subir la temperatura unos minutos antes de mostrar la demo (con la tolerancia en 5 minutos desde *Local*) y llegar con la alerta ya creada. Al terminar: `python3 simulador/control.py todo normal` y la tolerancia de vuelta a 15.
+Distribuido bajo licencia MIT. Ver `LICENSE` y `THIRD_PARTY_LICENSES.md` para el detalle de dependencias de terceros.

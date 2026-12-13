@@ -21,7 +21,7 @@ def test_derecho_de_acceso_entrega_los_datos_y_los_demas_quedan_registrados(env)
     r = env.c.post("/api/derechos", json={"tipo": "acceso"}, headers=h).json()
     assert r["estado"] == "atendida" and r["datos"]["rol"] == "Encargado"
     assert r["datos"]["consentimientos"][0]["otorgado"] is True
-    s = env.c.post("/api/derechos", json={"tipo": "supresion"}, headers=h).json()
+    s = env.c.post("/api/derechos", json={"tipo": "supresion", "alcances": ["telefono"]}, headers=h).json()
     assert s["estado"] == "recibida" and "datos" not in s
     assert env.c.post("/api/derechos", json={"tipo": "inventado"}, headers=h).status_code == 422
     assert [q["tipo"] for q in env.c.get("/api/derechos", headers=h).json()] == ["supresion", "acceso"]
@@ -61,8 +61,11 @@ def test_derechos_exige_acceso_y_cada_persona_ve_solo_lo_suyo(env):
     assert env.c.get("/api/derechos", headers=env.usuario("encargado2")).json() == []
 
 
+RECTIFICAR_NOMBRE = {"tipo": "rectificacion", "campo": "nombre", "valor_correcto": "Javiera Soto Actualizada"}
+
+
 def test_dueno_resuelve_rectificacion_y_solo_ve_solicitudes_de_su_local(env):
-    pedir = env.c.post("/api/derechos", json={"tipo": "rectificacion"}, headers=env.usuario()).json()
+    pedir = env.c.post("/api/derechos", json=RECTIFICAR_NOMBRE, headers=env.usuario()).json()
     dueno = env.usuario("dueno")
     pendientes = env.c.get("/api/derechos/pendientes", headers=dueno)
     assert pendientes.status_code == 200
@@ -78,20 +81,19 @@ def test_dueno_resuelve_rectificacion_y_solo_ve_solicitudes_de_su_local(env):
     sesion = env.c.post("/api/auth/sesion", json={"clave": "dueno-demo", "local_id": otro_id}).json()["token"]
     assert env.c.get("/api/derechos/pendientes", headers={"x-api-key": sesion}).json() == []
 
-    r = env.c.post(f"/api/derechos/{pedir['solicitud']}/resolver", headers=dueno,
-                   json={"nombre": "Javiera Soto Actualizada", "correo": "javiera@ejemplo.cl"})
+    r = env.c.post(f"/api/derechos/{pedir['solicitud']}/resolver", headers=dueno, json={})
     assert r.status_code == 200 and r.json()["estado"] == "atendida"
     assert env.c.get("/api/derechos", headers=env.usuario()).json()[0]["estado"] == "atendida"
     with env.db() as db:
-        persona = db.get(Usuario, 2)
-        assert (persona.nombre, persona.correo) == ("Javiera Soto Actualizada", "javiera@ejemplo.cl")
+        assert db.get(Usuario, 2).nombre == "Javiera Soto Actualizada"
         solicitud = db.get(SolicitudDerecho, pedir["solicitud"])
         assert solicitud.resuelta_ts == env.t and solicitud.resuelta_por_uid == 1
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
 def test_supresion_revoca_solo_la_membresia_del_local_y_cierra_solicitud(env):
-    solicitud = env.c.post("/api/derechos", json={"tipo": "supresion"}, headers=env.usuario()).json()
+    solicitud = env.c.post("/api/derechos", json={"tipo": "supresion", "alcances": ["acceso_local"]},
+                           headers=env.usuario()).json()
     with env.db() as db:
         otro = Local(nombre="Otro local")
         db.add(otro)
@@ -111,9 +113,10 @@ def test_supresion_revoca_solo_la_membresia_del_local_y_cierra_solicitud(env):
                       headers=env.usuario("dueno"), json={}).status_code == 409
 
 
-def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
+def test_oposicion_retira_whatsapp_y_sms_y_avisa_desde_el_dia_20(env):
     env.c.post("/api/consentimiento", json={"sms": True}, headers=env.usuario())
-    solicitud = env.c.post("/api/derechos", json={"tipo": "oposicion"}, headers=env.usuario()).json()
+    solicitud = env.c.post("/api/derechos", json={"tipo": "oposicion", "tratamientos": ["whatsapp", "sms"]},
+                           headers=env.usuario()).json()
     env.t += 20 * 86400
     dueno = env.usuario("dueno")
     q = env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]
@@ -133,10 +136,11 @@ def test_oposicion_retira_whatsapp_y_avisa_desde_el_dia_20(env):
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
-def test_dueno_puede_rechazar_supresion_y_oposicion_con_motivo_visible(env):
+def test_dueno_puede_rechazar_con_motivo_visible(env):
     dueno = env.usuario("dueno")
-    for tipo in ("supresion", "oposicion"):
-        solicitud = env.c.post("/api/derechos", json={"tipo": tipo}, headers=env.usuario()).json()
+    for pedido in ({"tipo": "supresion", "alcances": ["acceso_local"]},
+                   {"tipo": "oposicion", "tratamientos": ["whatsapp"]}, RECTIFICAR_NOMBRE):
+        solicitud = env.c.post("/api/derechos", json=pedido, headers=env.usuario()).json()
         ruta = f"/api/derechos/{solicitud['solicitud']}/rechazar"
         assert env.c.post(ruta, headers=dueno, json={"motivo": "   "}).status_code == 422
         rechazo = env.c.post(ruta, headers=dueno, json={"motivo": "No corresponde en este caso"})
@@ -145,17 +149,12 @@ def test_dueno_puede_rechazar_supresion_y_oposicion_con_motivo_visible(env):
         assert solicitante["estado"] == "rechazada"
         assert solicitante["motivo_rechazo"] == "No corresponde en este caso"
         assert env.c.post(ruta, headers=dueno, json={"motivo": "Segundo intento"}).status_code == 409
-
-    rectificacion = env.c.post("/api/derechos", json={"tipo": "rectificacion"},
-                               headers=env.usuario()).json()["solicitud"]
-    assert env.c.post(f"/api/derechos/{rectificacion}/rechazar", headers=dueno,
-                      json={"motivo": "No corresponde"}).status_code == 409
     assert env.c.get("/api/bitacora/verificar", headers=dueno).json()["integra"]
 
 
 def test_rectificar_no_devuelve_los_datos_de_una_persona_seudonimizada(env):
     """D16: resolver una rectificación antigua volvía a guardar el nombre y el correo ya borrados."""
-    solicitud = env.c.post("/api/derechos", json={"tipo": "rectificacion"}, headers=env.usuario()).json()["solicitud"]
+    solicitud = env.c.post("/api/derechos", json=RECTIFICAR_NOMBRE, headers=env.usuario()).json()["solicitud"]
     dueno = env.usuario("dueno")
     pendiente = env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]
     assert pendiente["seudonimizada"] is False
@@ -166,8 +165,7 @@ def test_rectificar_no_devuelve_los_datos_de_una_persona_seudonimizada(env):
         db.commit()
 
     assert env.c.get("/api/derechos/pendientes", headers=dueno).json()[0]["seudonimizada"] is True
-    r = env.c.post(f"/api/derechos/{solicitud}/resolver", headers=dueno,
-                   json={"nombre": "Javiera Soto", "correo": "javiera@ejemplo.cl"})
+    r = env.c.post(f"/api/derechos/{solicitud}/resolver", headers=dueno, json={"nombre": "Javiera Soto"})
     assert r.status_code == 409
     with env.db() as db:
         persona = db.get(Usuario, 2)

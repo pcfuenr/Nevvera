@@ -14,27 +14,7 @@ async function personasHtml() {
     (m.activa ? (m.rol === 'dueno' ? '' : '<button class="btn sm sec" onclick="revocarMiembro(' + m.id + ')">Quitar acceso</button>') : '<span class="mut">Sin acceso</span>') + '</span></div>' +
     (m.activa && m.rol === 'encargado' ? '<details class="technical"><summary>Cambiar horario de ' + esc(m.nombre) + '</summary>' +
       camposHorario('hr-' + m.id, m.horario_desde, m.horario_hasta) + '<button class="btn sm" onclick="guardarHorario(' + m.id + ')">Guardar horario</button></details>' : '');
-  const solicitud = q => {
-    const aviso = q.plazo_vencido ? '<p class="mut">Plazo de 30 días vencido; requiere atención.</p>'
-      : q.aviso_plazo ? '<p class="mut">Aviso: quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
-    const sinDatos = q.tipo === 'rectificacion' && q.seudonimizada;
-    const accion = sinDatos ? '<p class="mut">Los datos de esta persona ya se borraron tras su baja, así que no se pueden corregir. Rechace la solicitud para cerrarla.</p>'
-      : q.tipo === 'rectificacion'
-      ? '<label class="mut" for="derecho-nombre-' + q.id + '">Nombre corregido</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.nombre) + '">' +
-        '<label class="mut" for="derecho-correo-' + q.id + '">Correo corregido (vacío para quitarlo)</label><input class="campo" id="derecho-correo-' + q.id + '" type="email" maxlength="120" value="' + esc(q.correo || '') + '">' +
-        '<label class="mut" for="derecho-telefono-' + q.id + '">Teléfono corregido (+569...; vacío para quitarlo)</label><input class="campo" id="derecho-telefono-' + q.id + '" inputmode="tel" maxlength="32" value="' + esc(q.telefono || '') + '">' +
-        '<button class="btn sm" onclick="resolverDerecho(' + q.id + ',\'rectificacion\')">Guardar rectificación</button>'
-      : q.tipo === 'supresion'
-        ? '<p class="mut">Se quitará el acceso a este local. El historial se conservará y la seudonimización seguirá el plazo de baja existente.</p>' +
-          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'supresion\')">Revocar acceso y resolver</button>'
-        : '<p class="mut">Se retirará el consentimiento para avisos de WhatsApp en todos los locales de esta cuenta.</p>' +
-          '<button class="btn sm sec" onclick="resolverDerecho(' + q.id + ',\'oposicion\')">Retirar WhatsApp y SMS y resolver</button>';
-    const rechazo = sinDatos || q.tipo === 'supresion' || q.tipo === 'oposicion'
-      ? '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar solicitud</button>' : '';
-    return '<div class="card"><div class="row"><b>' + esc(({rectificacion:'Rectificación',supresion:'Supresión',oposicion:'Oposición'})[q.tipo] || q.tipo) +
-      '</b><span class="mut">' + fecha(q.ts) + '</span></div><p class="mut">Persona: ' + esc(q.nombre) + ' · ' +
-      (q.activa ? 'acceso activo' : 'sin acceso activo') + '</p>' + aviso + accion + rechazo + '</div>';
-  };
+  const solicitud = solicitudBandejaHtml;
   return '<details class="card"><summary>Personas con acceso al local</summary>' + lista.map(fila).join('') +
     '<p class="mut">Quitar el acceso no borra a la persona de la bitácora: sus acciones pasadas siguen registradas con su nombre.</p>' +
     '<div class="subsec"><h2 class="titulo">Dar acceso a otra persona</h2><label class="mut field-lbl" for="mb-nombre">Nombre</label><input class="campo" id="mb-nombre" maxlength="60">' +
@@ -71,29 +51,73 @@ async function revocarMiembro(id) {
   if (!m || !confirm('¿Quitar el acceso de ' + m.nombre + ' a este local?')) return;
   try { await api('/miembros/' + id + '/revocar', {method:'POST'}); render(); toast('Acceso quitado'); } catch(e){ toast(e.message); }
 }
-async function resolverDerecho(id, tipo) {
-  const datos = {};
-  if (tipo === 'rectificacion') {
-    datos.nombre = document.getElementById('derecho-nombre-' + id).value;
-    datos.correo = document.getElementById('derecho-correo-' + id).value;
-    datos.telefono = document.getElementById('derecho-telefono-' + id).value;
-  } else if (tipo === 'supresion' && !confirm('Se revocará el acceso de esta persona a este local. ¿Continuar?')) return;
-  try {
-    await api('/derechos/' + id + '/resolver', {method:'POST', body:JSON.stringify(datos)});
-    await render();
-    toast('Solicitud de ' + tipo + ' resuelta');
-  } catch(e) { toast(e.message); }
+// Bandeja de solicitudes de datos del local. Solo llegan las del personal: las del dueño las atiende Nevvera.
+// Resolver ejecuta lo pedido (o exige describir la corrección); el servidor valida todo (nevvera/derechos.py).
+function solicitudBandejaHtml(q) {
+  const aviso = q.plazo_vencido ? '<p class="c-bad">Plazo de 30 días vencido: requiere atención.</p>'
+    : q.aviso_plazo ? '<p class="c-warn">Quedan ' + Math.max(0, 30 - q.dias_abierta) + ' días del plazo de 30 días.</p>' : '';
+  const r = q.datos_relevantes || {}, abierta = q.estado === 'recibida' || q.estado === 'en_revision';
+  const sinDatos = q.tipo === 'rectificacion' && q.seudonimizada;
+  let contexto = '';
+  if (q.tipo === 'supresion') contexto = 'Hoy tiene ' + (r.tiene_telefono ? 'teléfono' : 'sin teléfono') + ' y ' + (r.tiene_correo ? 'correo' : 'sin correo') + ' registrados.';
+  if (q.tipo === 'oposicion') contexto = 'Hoy recibe: ' + ([r.whatsapp && 'WhatsApp', r.sms && 'SMS', r.correo && 'correo'].filter(Boolean).join(', ') || 'ningún aviso') + '.';
+  let accion = '';
+  if (q.estado === 'antecedentes') accion = '<p class="mut">Esperando antecedentes del titular: «' + esc(q.antecedentes_pedidos || '') + '». Puede rechazarla si no llegan.</p>';
+  else if (sinDatos) accion = '<p class="mut">Los datos de esta persona ya se borraron tras su baja, así que no se pueden corregir. Rechace la solicitud indicando ese motivo.</p>';
+  else if (q.tipo === 'rectificacion' && q.campo === 'nombre') accion =
+    '<label class="mut field-lbl" for="derecho-nombre-' + q.id + '">Nombre a registrar</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60" value="' + esc(q.detalle.valor_correcto || '') + '">' +
+    areaTexto('derecho-res-' + q.id, 'Nota para el titular (opcional)', 850) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Aplicar corrección y resolver</button>';
+  else if (q.tipo === 'rectificacion') accion =
+    '<p class="mut">Haga la corrección donde corresponda (por ejemplo, el horario en Personas con acceso) y descríbala aquí.</p>' +
+    '<label class="mut field-lbl" for="derecho-nombre-' + q.id + '">Nombre corregido (solo si corresponde)</label><input class="campo" id="derecho-nombre-' + q.id + '" maxlength="60">' +
+    areaTexto('derecho-res-' + q.id, 'Corrección realizada (obligatorio)', 850) + '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Registrar corrección y resolver</button>';
+  else {
+    const lista = q.tipo === 'supresion' ? q.detalle.alcances || [] : q.detalle.tratamientos || [];
+    const ayuda = Object.fromEntries((q.tipo === 'supresion' ? ALCANCES : TRATAMIENTOS).map(x => [x[0], x]));
+    accion = '<p class="mut">Marque lo que acoge. Se ejecuta al resolver; si no acoge todo, explique por qué.</p>' +
+      lista.map(k => casilla('acoger-' + q.id, k, esc(ayuda[k] ? ayuda[k][1] : k), esc(ayuda[k] ? ayuda[k][2] : ''), true)).join('') +
+      areaTexto('derecho-res-' + q.id, 'Resolución para el titular (obligatoria si no acoge todo)', 850) +
+      '<button class="btn sm" onclick="resolverDerecho(' + q.id + ')">Ejecutar y resolver</button>';
+  }
+  const botones = (q.estado === 'recibida' ? '<button class="btn sm sec" onclick="moverDerecho(' + q.id + ',\'revisar\')">Tomar en revisión</button>' : '') +
+    (abierta ? '<button class="btn sm sec" onclick="pedirAntecedentes(' + q.id + ')">Pedir antecedentes</button>' : '') +
+    '<button class="btn sm sec" onclick="rechazarDerecho(' + q.id + ')">Rechazar con fundamento</button>';
+  return '<div class="card"><div class="row"><b>' + esc(q.tipo_texto) + ' · N.º ' + q.id + '</b>' + estadoPill(q) + '</div>' +
+    '<p class="mut">' + esc(q.nombre) + ' · ' + esc(q.rol_texto) + ' · ' + (q.activa ? 'acceso activo' : 'sin acceso activo') + ' · recibida el ' + fecha(q.ts) + '</p>' +
+    aviso + resumenDetalle(q) + (contexto ? '<p class="mut">' + contexto + '</p>' : '') + accion +
+    '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:12px">' + botones + '</div>' + historialHtml(q) + '</div>';
 }
-async function rechazarDerecho(id) {
-  const motivo = prompt('Indique el motivo del rechazo (obligatorio, máximo 500 caracteres):');
-  if (motivo === null) return;
-  if (!motivo.trim()) { toast('El motivo del rechazo es obligatorio'); return; }
-  if (motivo.trim().length > 500) { toast('El motivo no puede superar 500 caracteres'); return; }
+async function moverDerecho(id, accion, cuerpo) {
   try {
-    await api('/derechos/' + id + '/rechazar', {method:'POST', body:JSON.stringify({motivo})});
-    await render();
-    toast('Solicitud rechazada');
-  } catch(e) { toast(e.message); }
+    await api('/derechos/' + id + '/' + accion, {method: 'POST', body: JSON.stringify(cuerpo || {})});
+    await render(true, true);
+    toast({revisar: 'Solicitud en revisión', antecedentes: 'Antecedentes pedidos al titular', resolver: 'Solicitud resuelta', rechazar: 'Solicitud rechazada'}[accion]);
+  } catch (e) { toast(e.message); }
+}
+function resolverDerecho(id) {
+  const q = (S.solicitudesPendientes || []).find(x => x.id === id);
+  const datos = {resolucion: valor('derecho-res-' + id) || null};
+  if (q && q.tipo === 'rectificacion') datos.nombre = valor('derecho-nombre-' + id) || null;
+  else {
+    datos.acoger = marcados('acoger-' + id);
+    if (!datos.acoger.length) { toast('Si no acoge nada, rechace la solicitud con su fundamento'); return; }
+    if (datos.acoger.includes('acceso_local') && !confirm('Se quitará el acceso de esta persona a este local. ¿Continuar?')) return;
+  }
+  moverDerecho(id, 'resolver', datos);
+}
+function pedirAntecedentes(id) {
+  const texto = prompt('¿Qué antecedentes necesita del titular? (máximo 500 caracteres)');
+  if (texto === null) return;
+  if (!texto.trim()) { toast('Indique qué antecedentes necesita'); return; }
+  if (texto.trim().length > 500) { toast('El texto no puede superar 500 caracteres'); return; }
+  moverDerecho(id, 'antecedentes', {texto: texto.trim()});
+}
+function rechazarDerecho(id) {
+  const motivo = prompt('Fundamento del rechazo (obligatorio, máximo 500 caracteres). El titular lo verá:');
+  if (motivo === null) return;
+  if (!motivo.trim()) { toast('El fundamento del rechazo es obligatorio'); return; }
+  if (motivo.trim().length > 500) { toast('El fundamento no puede superar 500 caracteres'); return; }
+  moverDerecho(id, 'rechazar', {motivo: motivo.trim()});
 }
 function seguridadHtml(y) {
   return '<section class="card"><h2 class="titulo">Seguridad de la cuenta</h2>' + (y.dos_pasos ? '<p class="mut">Verificación en dos pasos activada.</p>' :

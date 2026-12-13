@@ -193,24 +193,33 @@ def _destinatarios(db, cfg, equipo, ts, escalamiento):
     return elegidos
 
 
-def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
-    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
-    prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
-    texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
-    if tipo == "persistencia":
-        texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
+def _envios(canales, personas):
+    """Por qué canales se puede avisar a cada persona: (usuario, canal, destino)."""
     envios = []
-    destinatarios = _destinatarios(db, cfg, equipo, alerta.creada if tipo == "escalamiento" else ahora, tipo == "escalamiento")
-    if tipo == "persistencia":
-        destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
-    for u in destinatarios:
-        if "correo" in canales and u.correo:
+    for u in personas:
+        if "correo" in canales and u.correo and u.membresia.avisos_correo:    # falso si acogieron su oposición
             envios.append((u.id, "correo", u.correo))
         if u.telefono:
             if u.consent_wa and "whatsapp" in canales:
                 envios.append((u.id, "whatsapp", u.telefono))
             if u.consent_sms and "sms" in canales:
                 envios.append((u.id, "sms", u.telefono))
+    return envios
+
+
+def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
+    prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
+    texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
+    if tipo == "persistencia":
+        texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
+    destinatarios = _destinatarios(db, cfg, equipo, alerta.creada if tipo == "escalamiento" else ahora, tipo == "escalamiento")
+    if tipo == "persistencia":
+        destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
+    envios = _envios(canales, destinatarios)
+    if tipo == "inicial" and not envios:
+        # El encargado de turno no tiene ningún canal activo: se avisa al dueño ya, sin esperar el escalamiento
+        envios = _envios(canales, [u for u in personas_del_local(db, equipo.local_id) if u.rol == "dueno"])
     return {"alerta_id": alerta.id, "local_id": equipo.local_id, "tipo": tipo, "ahora": ahora,
             "texto": texto, "envios": envios}
 
@@ -273,14 +282,28 @@ class ColaAvisos:
         self._detenido = False
 
     def encolar(self, aviso):
+        self._enviar(self._ejecutar, aviso)
+
+    def encolar_correo(self, destino, texto, ahora):
+        """Correo suelto, fuera de las alertas (por ejemplo, el estado de una solicitud de derechos)."""
+        if "correo" in self.canales:
+            self._enviar(self._correo, destino, texto, ahora)
+
+    def _enviar(self, funcion, *args):
         with self._lock:
             if self._detenido:
                 return
             if self._pool is None:
                 self._pool = ThreadPoolExecutor(max_workers=self._workers, thread_name_prefix="nevvera-avisos")
-            fut = self._pool.submit(self._ejecutar, aviso)
+            fut = self._pool.submit(funcion, *args)
             self._pendientes.add(fut)
             fut.add_done_callback(self._finalizar)
+
+    def _correo(self, destino, texto, ahora):
+        try:
+            self.canales["correo"].enviar(destino, texto, ahora)
+        except Exception as e:          # sin el destino en el registro: es un dato personal
+            print("correo:", type(e).__name__)
 
     def _finalizar(self, fut):
         with self._lock:
@@ -835,9 +858,6 @@ def registrar_reporte(db, usuario, local_id, texto, ahora, horas=24, desde=None,
 
 # Datos personales (Ley 21.719) y retención
 
-TIPOS_DERECHO = ["acceso", "rectificacion", "supresion", "oposicion"]
-
-
 def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
     """Cambia el consentimiento y deja el cambio en el historial y en la bitácora."""
     campos = {"whatsapp": ("consent_wa", "WhatsApp"), "sms": ("consent_sms", "SMS")}
@@ -850,27 +870,36 @@ def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
               actor_usuario(usuario), ahora, usuario.local_id)
 
 
-def solicitar_derecho(db, usuario, tipo, ahora):
-    """Registra la solicitud. Para acceso devuelve de inmediato los datos que Nevvera guarda de la persona."""
-    if tipo not in TIPOS_DERECHO:
-        raise ValueError("Tipo de solicitud no válido")
-    s = SolicitudDerecho(usuario_id=usuario.id, local_id=usuario.local_id, tipo=tipo, ts=ahora)
-    db.add(s)
-    db.flush()
-    registrar(db, "Solicitud de derecho", f"Solicitud {s.id} de {tipo} de datos personales registrada",
-              actor_usuario(usuario), ahora, usuario.local_id)
-    if tipo != "acceso":
-        return {"solicitud": s.id, "tipo": tipo, "estado": s.estado}
-    s.estado = "atendida"
-    return {"solicitud": s.id, "tipo": tipo, "estado": s.estado, "datos": datos_propios(db, usuario)}
+def retirar_consentimientos(db, persona, actor, ahora, local_id, motivo, canales=("whatsapp", "sms")):
+    """Retira los consentimientos activos de esos canales, con su historial. Devuelve los canales retirados. Se usa al
+    acoger una oposición y al borrar el teléfono: el consentimiento no puede pasar a un número que se cargue después."""
+    retirados = []
+    for canal, atributo, nombre in (("whatsapp", "consent_wa", "WhatsApp"), ("sms", "consent_sms", "SMS")):
+        if canal in canales and getattr(persona, atributo):
+            setattr(persona, atributo, False)
+            db.add(Consentimiento(usuario_id=persona.id, canal=canal, otorgado=False, ts=ahora))
+            registrar(db, "Consentimiento", f"Consentimiento de {nombre} retirado {motivo}", actor, ahora, local_id)
+            retirados.append(nombre)
+    return retirados
+
+
+def revocar_membresia(db, membresia, actor, ahora):
+    """Quita el acceso al local sin borrar a la persona: la membresía queda inactiva y se cierran sus sesiones ahí."""
+    membresia.activa, membresia.hasta = False, ahora
+    for sesion in db.scalars(select(SesionAcceso).where(SesionAcceso.usuario_id == membresia.usuario_id,
+                                                        SesionAcceso.local_id == membresia.local_id)).all():
+        db.delete(sesion)
+    registrar(db, "Acceso", f"Acceso revocado a la persona N.º {membresia.usuario_id} ({ROLES_TXT[membresia.rol]})",
+              actor, ahora, membresia.local_id)
 
 
 def datos_propios(db, usuario):
     """Lo que Nevvera guarda de la persona. Solo lectura: no crea solicitudes ni registros en la bitácora."""
     return {
         "nombre": usuario.nombre, "rol": ROLES_TXT[usuario.rol], "correo": usuario.correo, "telefono": usuario.telefono,
-        "membresias": [{"local": db.get(Local, m.local_id).nombre, "rol": ROLES_TXT[m.rol], "activa": m.activa,
-                        "desde": m.desde, "hasta": m.hasta} for m in
+        "membresias": [{"local_id": m.local_id, "local": db.get(Local, m.local_id).nombre, "rol": ROLES_TXT[m.rol],
+                        "activa": m.activa,
+                        "desde": m.desde, "hasta": m.hasta, "avisos_correo": m.avisos_correo} for m in
                        db.scalars(select(Membresia).where(Membresia.usuario_id == usuario.id).order_by(Membresia.id))],
         "consentimientos": [{"canal": c.canal, "otorgado": c.otorgado, "ts": c.ts} for c in
                             db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == usuario.id).order_by(Consentimiento.id))],
@@ -904,6 +933,8 @@ def seudonimizar(db, cfg, usuario, local_id, ahora):
     usuario.totp_secret = usuario.totp_pending = usuario.totp_pending_ts = usuario.totp_ultimo = None
     usuario.seudonimizado_ts = ahora
     db.execute(delete(SesionAcceso).where(SesionAcceso.usuario_id == usuario.id))
+    from .derechos import depurar_titular        # evita el import circular: derechos usa este módulo
+    depurar_titular(db, usuario.id)
     registrar(db, "Datos personales", f"Persona N.º {usuario.id} seudonimizada a los {cfg.baja_dias} días de su baja",
               "Sistema", ahora, local_id)
 

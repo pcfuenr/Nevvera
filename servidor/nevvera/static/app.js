@@ -130,7 +130,7 @@ function vLogin() {
   return h + '</div>';
 }
 // Lo que se cargó de una persona no puede quedar en pantalla para la siguiente que entra en el mismo equipo (D17)
-function olvidarDatosPersonales() { S.misDatos = null; S.solicitudes = []; S.solicitudesPendientes = []; S.miembros = []; }
+function olvidarDatosPersonales() { S.misDatos = null; S.solicitudes = []; S.solicitudesPendientes = []; S.miembros = []; S.informe = null; S.derecho = ''; }
 async function entrar(clave) {
   try {
     const r = await fetch('/api/auth/sesion', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({clave, codigo:document.getElementById('codigo-login')?.value || ''})});
@@ -386,7 +386,8 @@ async function vAlertas() {
 // Local y cuenta
 async function vLocal() {
   const y = S.yo = await api('/yo'), dueno = y.rol === 'dueno', e = S.estado;
-  S.solicitudes = solicitudesUnicas(await api('/derechos').catch(() => S.solicitudes));
+  [S.solicitudes, S.misDatos] = await Promise.all([api('/derechos').catch(() => S.solicitudes || []),
+    api('/mis-datos').catch(() => S.misDatos)]);     // consultar no crea una solicitud ni un registro
   if (y.requiere_dos_pasos) return '<div class="angosto">' + pagina('Protege tu cuenta', 'Activa la verificación en dos pasos para administrar tu local.') + seguridadHtml(y) + '<button class="btn sec" onclick="salir()">Cerrar sesión</button></div>';
   let h = hdr() + pagina('Mi local', 'Cuenta, reglas de monitoreo y preferencias de avisos.') + '<div class="col"><div class="card"><div class="row" style="justify-content:flex-start;gap:14px"><div class="avatar lg" aria-hidden="true">' + esc(iniciales(y.nombre)) + '</div>' +
     '<div><b>' + esc(y.nombre) + '</b><div class="mut">' + esc(y.rol_texto) + ' · ' + esc(y.local) + '</div></div></div>' +
@@ -396,13 +397,9 @@ async function vLocal() {
   h += '<h2 class="titulo">Reglas por equipo</h2><div class="card">' + e.equipos.map(q => '<div class="row" style="padding:4px 0"><span>' + esc(q.nombre) + '</span><span class="mut num">' + fmt(q.limite_c, 0) + ' °C · ' + q.tolerancia_min + ' min' + (q.pausado ? ' · pausado' : '') + '</span></div>').join('') +
     (dueno ? e.equipos.map(q => '<details class="technical"><summary>Configurar ' + esc(q.nombre) + '</summary>' + '<label for="eq-' + q.id + '-nombre" class="mut field-lbl">Nombre del equipo</label><div class="inline-form"><input id="eq-' + q.id + '-nombre" class="campo" maxlength="80" required value="' + esc(q.nombre) + '"><button class="btn sm sec" onclick="renombrarEquipo(' + q.id + ')">Guardar nombre</button></div>' + camposRegla('eq-'+q.id,q.tipo,q.limite_c,q.tolerancia_min) + '<button class="btn sm" onclick="guardarRegla(' + q.id + ')">Guardar regla</button>' + accionesEquipo(q) + '</details>').join('')
       : (y.rol === 'encargado' ? pausaEncargado(e) : '') + '<p class="mut" style="margin-bottom:0">Solo el dueño puede cambiar las reglas.</p>') + '</div>';
-  h += '<h2 class="titulo">Avisos</h2><div class="card"><label class="mut" for="mi-telefono">Teléfono para WhatsApp y SMS</label><input class="campo" id="mi-telefono" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="+56912345678" value="' + esc(y.telefono || '') + '"><button class="btn sm sec" onclick="guardarMiTelefono()">Guardar teléfono</button>' +
-    '<label class="sw" style="margin-top:14px"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
-    '<label class="sw"><span>Recibir avisos por SMS en mi teléfono personal</span><input type="checkbox" ' + (y.sms ? 'checked' : '') + ' onchange="consent(\'sms\',this.checked)"></label>' +
-    '<p class="mut" style="margin-bottom:0">Cada canal requiere su propio consentimiento y puede retirarlo cuando quiera. El correo siempre se mantiene.</p></div>';
   h += '<h2 class="titulo">Información</h2><div class="card">' + blk('Respaldo en cada nodo', 'Si se corta internet, cada nodo guarda 24 h de lecturas y su alarma local sigue sonando.') +
     blk('Mis datos', 'Nevvera no guarda RUT, dirección ni ubicación del personal.') + '</div>';
-  h += misDatosHtml();
+  h += misDatosHtml(y);
   if (S.salud && S.salud.demo) {
     const ob = await api('/dev/outbox').catch(() => []);
     h += '<h2 class="titulo">Mensajes enviados (demostración)</h2><div class="card"><p class="mut" style="margin-top:0">En demostración los avisos no salen: se guardan aquí.</p>' +
@@ -415,50 +412,159 @@ async function guardarTol() {
   try { for (const q of S.estado.equipos) await api('/equipos/' + q.id + '/regla', {method: 'PUT', body: JSON.stringify({tolerancia_min: t, limite_c: q.limite_c})}); await refrescar(); toast('Tolerancia de ' + t + ' min guardada'); render(); }
   catch (e) { toast(e.message); }
 }
+// Mis datos personales (Ley 21.719): 1) mis datos, que el titular consulta y en parte edita sin una solicitud;
+// 2) mis consentimientos; 3) mis derechos, con un formulario por derecho; 4) mis solicitudes y su seguimiento.
+// Las reglas viven en el servidor (nevvera/derechos.py); aquí solo se piden los campos de cada derecho.
 const DERECHOS = {acceso: 'Acceso', rectificacion: 'Rectificación', supresion: 'Supresión', oposicion: 'Oposición'};
-let consultandoDatos = false;
-function solicitudesUnicas(items) {
-  const tipos = new Set();
-  return [...items].sort((a, b) => b.id - a.id).filter(q => {
-    if (tipos.has(q.tipo)) return false;
-    tipos.add(q.tipo);
-    return true;
+const DERECHO_AYUDA = {acceso: 'Saber qué datos tratan, para qué, de dónde salen y a quién se comunican',
+  rectificacion: 'Corregir un dato que está mal', supresion: 'Borrar datos o terminar mi acceso a este local',
+  oposicion: 'Dejar de recibir ciertos avisos'};
+const TONO_SOLICITUD = {recibida: 'gray', en_revision: 'teal', antecedentes: 'warn', atendida: 'ok', rechazada: 'bad'};
+const ALCANCES = [
+  ['telefono', 'Borrar mi teléfono personal', 'Dejará de recibir avisos por WhatsApp y SMS en todos sus locales, y se retiran esos consentimientos.'],
+  ['correo', 'Borrar mi correo', 'Dejará de recibir avisos por correo, también el resultado de sus solicitudes.'],
+  ['acceso_local', 'Terminar mi acceso a este local', 'No podrá entrar a este local ni recibirá sus avisos. Si no le queda acceso a ningún local, el resultado de esta solicitud le llegará por correo y a los 30 días su nombre se reemplaza por un número y se borran su correo y su teléfono.']];
+const TRATAMIENTOS = [
+  ['whatsapp', 'Avisos por WhatsApp', 'Se basan en su consentimiento: también puede retirarlo al instante en Mis consentimientos.'],
+  ['sms', 'Avisos por SMS', 'Se basan en su consentimiento: también puede retirarlo al instante en Mis consentimientos.'],
+  ['correo', 'Avisos por correo de este local', 'El comercio los usa para proteger la cadena de frío, así que el dueño evaluará sus motivos. Indíquelos en el fundamento.']];
+const TXT_ALCANCE = Object.fromEntries(ALCANCES.map(a => [a[0], a[1]]));
+const TXT_TRATAMIENTO = Object.fromEntries(TRATAMIENTOS.map(t => [t[0], t[1]]));
+const areaTexto = (id, etiqueta, max) => '<label class="mut field-lbl" for="' + id + '">' + etiqueta + '</label><textarea class="campo" id="' + id + '" rows="3" maxlength="' + max + '"></textarea>';
+const casilla = (nombre, valor, titulo, ayuda, marcada) => '<label class="opt multi' + (marcada ? ' sel' : '') + '" style="align-items:flex-start"><input type="checkbox" name="' + nombre + '" value="' + valor + '"' + (marcada ? ' checked' : '') + ' style="position:absolute;opacity:0" onchange="this.parentElement.classList.toggle(\'sel\',this.checked)"><span><b>' + titulo + '</b><br><span class="mut">' + ayuda + '</span></span></label>';
+const marcados = nombre => [...document.querySelectorAll('input[name="' + nombre + '"]:checked')].map(e => e.value);
+const valor = id => (document.getElementById(id)?.value || '').trim();
+
+function resumenDetalle(q) {
+  const d = q.detalle || {}, partes = [];
+  if (d.depurado) return '<p class="mut">El detalle se borró al dar de baja a la persona.</p>';
+  if (q.tipo === 'rectificacion') partes.push(d.campo === 'nombre' ? 'Corregir el nombre «' + esc(d.valor_registrado) + '» por «' + esc(d.valor_correcto) + '»' : 'Corregir otro dato: ' + esc(d.descripcion || ''));
+  if (q.tipo === 'supresion') partes.push('Pide: ' + (d.alcances || []).map(a => esc(TXT_ALCANCE[a] || a)).join(', '));
+  if (q.tipo === 'oposicion') partes.push('Se opone a: ' + (d.tratamientos || []).map(t => esc(TXT_TRATAMIENTO[t] || t)).join(', '));
+  if (d.fundamento) partes.push('Fundamento: ' + esc(d.fundamento));
+  if (d.comentario) partes.push('Comentario: ' + esc(d.comentario));
+  if (d.anterior) partes.push('Registrada antes del formulario detallado.');
+  return partes.length ? '<p class="mut">' + partes.join('<br>') + '</p>' : '';
+}
+function historialHtml(q) {
+  return '<details class="technical"><summary>Historial (' + q.historial.length + ')</summary>' + q.historial.map(e =>
+    '<p class="mut" style="margin:8px 0 0">' + fecha(e.ts) + ' · <b>' + esc(e.estado_texto) + '</b> · ' + esc(e.actor) + (e.texto ? ': ' + esc(e.texto) : '') + '</p>').join('') + '</details>';
+}
+const estadoPill = q => '<span class="pill ' + (TONO_SOLICITUD[q.estado] || 'gray') + '">' + esc(q.estado_texto) + '</span>';
+
+function misDatosHtml(y) {
+  const d = S.misDatos, dueno = y.rol === 'dueno';
+  const aqui = d && d.membresias.find(m => m.local_id === y.local_id);
+  const quien = dueno ? 'Nevvera, el operador de la plataforma, porque usted no puede resolver sus propias solicitudes' : 'el dueño de ' + esc(y.local);
+  let h = '<h2 class="titulo">Mis datos personales</h2>';
+  h += '<section class="card"><h3 class="ct">Mis datos</h3>' +
+    blk('Nombre', esc(y.nombre) + '. Para corregirlo, pida una rectificación en Mis derechos.') +
+    '<label class="mut field-lbl" for="mi-correo">Correo</label><div class="inline-form"><input class="campo" id="mi-correo" type="email" autocomplete="email" maxlength="120" value="' + esc(y.correo || '') + '"><button class="btn sm sec" onclick="guardarMiCorreo()">Guardar correo</button></div>' +
+    '<label class="mut field-lbl" for="mi-telefono">Teléfono para WhatsApp y SMS</label><div class="inline-form"><input class="campo" id="mi-telefono" inputmode="tel" autocomplete="tel" maxlength="32" placeholder="+56912345678" value="' + esc(y.telefono || '') + '"><button class="btn sm sec" onclick="guardarMiTelefono()">Guardar teléfono</button></div>' +
+    '<p class="mut">El correo y el teléfono los cambia usted mismo, sin una solicitud. Vaciar el campo los borra. Cada cambio queda en la bitácora, sin el valor.</p>' +
+    (d ? '<details class="technical"><summary>Todo lo que Nevvera guarda de usted</summary>' +
+      blk('Accesos', d.membresias.map(m => esc(m.local) + ': ' + esc(m.rol) + (m.activa ? ', activo' : ', terminado') + (m.avisos_correo ? '' : ', sin avisos por correo')).join('. ') + '.') +
+      blk('Qué no se guarda', 'RUT, dirección ni ubicación.') + '</details>' : '') + '</section>';
+
+  h += '<section class="card"><h3 class="ct">Mis consentimientos</h3>' +
+    '<label class="sw"><span>Recibir avisos por WhatsApp en mi teléfono personal</span><input type="checkbox" ' + (y.whatsapp ? 'checked' : '') + ' onchange="consent(\'whatsapp\',this.checked)"></label>' +
+    '<label class="sw" style="margin-top:10px"><span>Recibir avisos por SMS en mi teléfono personal</span><input type="checkbox" ' + (y.sms ? 'checked' : '') + ' onchange="consent(\'sms\',this.checked)"></label>' +
+    '<p class="mut">Cada canal tiene su propio consentimiento y puede retirarlo cuando quiera, con efecto inmediato. Los avisos por correo no dependen de un consentimiento: para dejar de recibirlos use Oposición.</p>' +
+    (aqui && !aqui.avisos_correo ? '<p>En este local no recibe avisos por correo, porque se acogió su oposición.</p><button class="btn sm sec" onclick="reactivarAvisosCorreo()">Volver a recibirlos</button>' : '') +
+    (d ? blk('Historial', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' para ' + (c.canal === 'sms' ? 'SMS' : 'WhatsApp') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.') : '') + '</section>';
+
+  const t = S.derecho || '';
+  h += '<section class="card"><h3 class="ct">Mis derechos</h3><p class="mut" style="margin-top:0">Según la Ley 21.719. Sus solicitudes las atiende ' + quien + ', en un plazo de 30 días corridos. Enviar una solicitud no cambia nada por sí sola: el cambio se hace cuando la atienden y usted ve el resultado en Mis solicitudes.</p>' +
+    '<label class="mut field-lbl" for="derecho-tipo">¿Qué quiere hacer?</label><select class="campo" id="derecho-tipo" onchange="S.derecho=this.value;render(true,true)"><option value="">Elija un derecho</option>' +
+    Object.keys(DERECHOS).map(k => '<option value="' + k + '"' + (k === t ? ' selected' : '') + '>' + DERECHOS[k] + ': ' + DERECHO_AYUDA[k].toLowerCase() + '</option>').join('') + '</select>' +
+    formularioDerecho(t, y, aqui) + '</section>';
+  if (S.informe) h += informeHtml(S.informe);
+
+  const solicitudes = S.solicitudes || [];
+  h += '<section class="card"><h3 class="ct">Mis solicitudes</h3>' + (solicitudes.length ? solicitudes.map(q => {
+    const abierta = ['recibida', 'en_revision', 'antecedentes'].includes(q.estado);
+    return '<div class="subsec"><div class="row"><b>' + esc(q.tipo_texto) + ' · N.º ' + q.id + '</b>' + estadoPill(q) + '</div>' +
+      '<p class="mut">Enviada el ' + fecha(q.ts) + ' · la atiende ' + esc(q.responsable_texto) + (abierta ? ' · respuesta a más tardar el ' + fecha(q.vence_ts) : '') + '</p>' + resumenDetalle(q) +
+      (q.estado === 'antecedentes' ? '<div class="ban warn" style="margin:12px 0"><div class="ban-t">Le piden antecedentes</div><p class="mut">' + esc(q.antecedentes_pedidos || '') + '</p>' +
+        areaTexto('resp-' + q.id, 'Su respuesta', 1000) + '<button class="btn sm" onclick="responderAntecedentes(' + q.id + ')">Enviar antecedentes</button></div>' : '') +
+      (q.estado === 'atendida' && q.resolucion ? '<p><b>Resultado:</b> ' + esc(q.resolucion) + '</p>' : '') +
+      (q.estado === 'rechazada' ? '<p><b>Motivo del rechazo:</b> ' + esc(q.motivo_rechazo || '') + '</p>' : '') + historialHtml(q) + '</div>';
+  }).join('') : '<p class="mut">No ha enviado solicitudes.</p>') + '</section>';
+  return h;
+}
+
+function formularioDerecho(t, y, aqui) {
+  const enviar = etiqueta => '<button class="btn" style="margin-top:14px" onclick="enviarDerecho(\'' + t + '\')">' + etiqueta + '</button>';
+  if (t === 'acceso') return '<p class="mut">Arriba puede ver sus datos cuando quiera, sin dejar registro. La solicitud formal de acceso sí queda registrada y le entrega al instante un informe con cada dato que se trata, para qué, con qué base, de dónde sale, a quién se comunica y cuánto se guarda.</p>' + enviar('Solicitar acceso');
+  if (t === 'rectificacion') return '<label class="mut field-lbl" for="rect-campo">¿Qué dato está mal?</label><select class="campo" id="rect-campo" onchange="mostrarRectificacion(this.value)"><option value="">Elija el dato</option><option value="nombre">Mi nombre</option><option value="correo">Mi correo</option><option value="telefono">Mi teléfono</option><option value="otro">Otro dato (por ejemplo, mi rol o mi horario)</option></select>' +
+    '<div data-rect="auto" hidden><p class="mut">El correo y el teléfono los corrige usted mismo, al instante, en Mis datos. No necesita una solicitud.</p><button class="btn sm sec" onclick="document.getElementById(\'mi-correo\').focus()">Ir a Mis datos</button></div>' +
+    '<div data-rect="nombre" hidden>' + blk('Valor registrado', esc(y.nombre)) + '<label class="mut field-lbl" for="rect-valor">Nombre correcto</label><input class="campo" id="rect-valor" maxlength="60"></div>' +
+    '<div data-rect="otro" hidden>' + areaTexto('rect-descripcion', 'Qué dato está mal y cuál es el valor correcto', 500) + '</div>' +
+    '<div data-rect="enviar" hidden>' + areaTexto('derecho-comentario', 'Información adicional (opcional)', 500) + enviar('Enviar solicitud de rectificación') + '</div>';
+  if (t === 'supresion') return '<p class="mut">Elija qué quiere suprimir. Cada opción dice qué pasará.</p>' +
+    ALCANCES.filter(a => !(y.unico_dueno && a[0] === 'acceso_local')).filter(a => a[0] !== 'telefono' || y.telefono).filter(a => a[0] !== 'correo' || y.correo).map(a => casilla('supr', a[0], a[1], a[2])).join('') +
+    (y.unico_dueno ? '<p class="mut">Como único dueño no puede terminar su propio acceso: el local quedaría sin dueño. Para cerrar el local, contacte a Nevvera.</p>' : '') +
+    blk('Lo que se conserva', 'Las alertas que atendió, la bitácora y el historial de consentimientos y de solicitudes se conservan, porque acreditan el control de la cadena de frío y la respuesta a sus solicitudes. Ahí se le cita por número, no por nombre.') +
+    areaTexto('derecho-comentario', 'Información adicional (opcional)', 500) + enviar('Enviar solicitud de supresión');
+  if (t === 'oposicion') {
+    const activos = TRATAMIENTOS.filter(x => x[0] === 'whatsapp' ? y.whatsapp : x[0] === 'sms' ? y.sms : y.correo && (!aqui || aqui.avisos_correo));
+    if (!activos.length) return '<p class="mut">Hoy no recibe avisos por ningún canal al que pueda oponerse.</p>';
+    return '<p class="mut">Elija solo los avisos a los que se opone; los demás siguen igual. El registro de sus acciones en la bitácora no admite oposición, porque el comercio debe acreditar el control sanitario.</p>' +
+      activos.map(x => casilla('opo', x[0], x[1], x[2])).join('') +
+      areaTexto('opo-fundamento', 'Fundamento (obligatorio para los avisos por correo)', 500) + areaTexto('derecho-comentario', 'Información adicional (opcional)', 500) + enviar('Enviar solicitud de oposición');
+  }
+  return '';
+}
+function mostrarRectificacion(campo) {
+  const auto = campo === 'correo' || campo === 'telefono';
+  document.querySelectorAll('[data-rect]').forEach(e => {
+    const k = e.dataset.rect;
+    e.hidden = !(k === 'auto' ? auto : k === 'enviar' ? campo && !auto : k === campo);
   });
 }
-function misDatosHtml() {
-  const d = S.misDatos;
-  const solicitudes = S.solicitudes;
-  let h = '<h2 class="titulo">Mis datos personales</h2><div class="card"><p class="mut" style="margin-top:0">Según la Ley 21.719 puede pedir acceso, rectificación, supresión u oposición al uso de sus datos. Cada solicitud queda en la bitácora; ver sus datos aquí no crea una solicitud. La rectificación de nombre y correo aplica a su cuenta; la supresión quita el acceso a este local y la oposición retira WhatsApp y SMS en todos sus locales.</p>';
-  if (d) h += blk('Lo que Nevvera guarda de usted', esc(d.nombre) + ', ' + esc(d.rol) + '. Correo ' + esc(d.correo || 'sin correo') + '. Teléfono ' + esc(d.telefono || 'sin teléfono') + '.') +
-    blk('Historial de consentimiento', d.consentimientos.length ? d.consentimientos.map(c => (c.otorgado ? 'Otorgado' : 'Retirado') + ' para ' + (c.canal === 'sms' ? 'SMS' : 'WhatsApp') + ' el ' + new Date(c.ts * 1000).toLocaleString('es-CL')).join('. ') + '.' : 'Sin registros.');
-  h += blk('Mis solicitudes', solicitudes.length ? solicitudes.map(q => DERECHOS[q.tipo] + ' (' + esc(q.estado) + ')' +
-    (q.estado === 'rechazada' && q.motivo_rechazo ? ': ' + esc(q.motivo_rechazo) : '')).join(', ') + '.' : 'Sin solicitudes registradas.');
-  return h + '<div class="row" style="justify-content:flex-start;gap:8px;flex-wrap:wrap">' +
-    '<button class="btn sm sec" onclick="verMisDatos()">' + (d ? 'Ocultar mis datos' : 'Ver mis datos') + '</button>' +
-    Object.keys(DERECHOS).map(t => '<button class="btn sm sec" onclick="pedirDerecho(\'' + t + '\')">Pedir ' + DERECHOS[t].toLowerCase() + '</button>').join('') + '</div></div>';
+function informeHtml(inf) {
+  return '<section class="card"><div class="row"><h3 class="ct" style="margin:0">Informe de acceso</h3><button class="btn sm sec" onclick="S.informe=null;render(true,true)">Cerrar</button></div>' +
+    blk('Sus datos', esc(inf.datos.nombre) + '. Correo ' + esc(inf.datos.correo || 'sin correo') + '. Teléfono ' + esc(inf.datos.telefono || 'sin teléfono') + '.') +
+    blk('Quién responde', esc(inf.encargado) + '. ' + inf.locales.map(l => esc(l.local) + ': responsable ' + esc(l.responsable).toLowerCase() + '; sus solicitudes las atiende ' + esc(l.atiende_sus_solicitudes).toLowerCase()).join('. ') + '.') +
+    inf.tratamientos.map(x => blk(esc(x.dato), 'Para qué: ' + esc(x.finalidad) + '.<br>Base: ' + esc(x.base) + '.<br>Origen: ' + esc(x.origen) + '.<br>A quién se comunica: ' + esc(x.destinatarios) + '.<br>Cuánto se guarda: ' + esc(x.conservacion) + '.')).join('') + '</section>';
 }
-// Ver los datos es una consulta de solo lectura. "Pedir acceso" es la solicitud formal y queda en la bitácora.
-async function verMisDatos() {
-  if (S.misDatos) { S.misDatos = null; render(); return; }   // al volver a abrir se consultan de nuevo
-  if (consultandoDatos) { toast('Ya estamos consultando tus datos'); return; }
-  consultandoDatos = true;
+async function enviarDerecho(tipo) {
+  const datos = {tipo, comentario: valor('derecho-comentario') || null};
+  if (tipo === 'rectificacion') Object.assign(datos, {campo: valor('rect-campo'), valor_correcto: valor('rect-valor') || null, descripcion: valor('rect-descripcion') || null});
+  if (tipo === 'supresion') {
+    datos.alcances = marcados('supr');
+    if (datos.alcances.includes('acceso_local') && !confirm('Perderá el acceso a este local cuando atiendan la solicitud. ¿Enviarla?')) return;
+  }
+  if (tipo === 'oposicion') Object.assign(datos, {tratamientos: marcados('opo'), fundamento: valor('opo-fundamento') || null});
   try {
-    S.misDatos = await api('/mis-datos');
-    S.solicitudes = solicitudesUnicas(S.misDatos.solicitudes);
-    render();
+    const r = await api('/derechos', {method: 'POST', body: JSON.stringify(datos)});
+    S.derecho = '';
+    if (r.informe) S.informe = r.informe;
+    S.solicitudes = await api('/derechos').catch(() => [r, ...(S.solicitudes || [])]);
+    toast(r.informe ? 'Solicitud de acceso atendida: este es su informe' : 'Solicitud N.º ' + r.id + ' registrada. La atiende ' + r.responsable_texto.toLowerCase());
+    render(true, true);
   } catch (e) { toast(e.message); }
-  finally { consultandoDatos = false; }
 }
-async function pedirDerecho(tipo) {
+async function responderAntecedentes(id) {
   try {
-    const r = await api('/derechos', {method: 'POST', body: JSON.stringify({tipo})});
-    if (r.datos) { S.misDatos = r.datos; S.solicitudes = solicitudesUnicas(r.datos.solicitudes); }
-    else S.solicitudes = solicitudesUnicas([{id: r.solicitud, tipo: r.tipo, estado: r.estado}, ...S.solicitudes]);
-    toast('Solicitud de ' + DERECHOS[tipo].toLowerCase() + (r.datos ? ' registrada y atendida: estos son sus datos' : ' registrada'));
-    render();
+    await api('/derechos/' + id + '/responder', {method: 'POST', body: JSON.stringify({texto: valor('resp-' + id)})});
+    S.solicitudes = await api('/derechos');
+    toast('Antecedentes enviados'); render(true, true);
   } catch (e) { toast(e.message); }
+}
+async function guardarMiCorreo() {
+  if (!valor('mi-correo') && S.yo.correo && !confirm('Si borra su correo dejará de recibir ahí los avisos de temperatura y las respuestas a sus solicitudes. ¿Borrarlo?')) return;
+  try {
+    const r = await api('/perfil/correo', {method:'POST', body:JSON.stringify({correo: valor('mi-correo')})});
+    S.yo.correo = r.correo;
+    render(true, true); toast(r.correo ? 'Correo guardado' : 'Correo retirado');
+  } catch(e) { toast(e.message); }
 }
 async function consent(canal, v) { try { await api('/consentimiento', {method: 'POST', body: JSON.stringify({[canal]: v})}); toast((canal === 'sms' ? 'SMS' : 'WhatsApp') + (v ? ' activado' : ' desactivado')); } catch (e) { toast(e.message); } }
+async function reactivarAvisosCorreo() {
+  try { await api('/perfil/avisos-correo', {method:'POST'}); render(true, true); toast('Volverá a recibir avisos por correo'); }
+  catch(e) { toast(e.message); }
+}
 async function guardarMiTelefono() {
   try {
     const r = await api('/perfil/telefono', {method:'POST', body:JSON.stringify({telefono:document.getElementById('mi-telefono').value})});
@@ -480,7 +586,25 @@ function pintarNav() {
 }
 const VISTAS = {inicio: vInicio, alerta: vAlerta, accion: vAccion, listo: vListo, equipo: vEquipo, alertas: vAlertas, historial: vHistorial, local: vLocal, privacidad: vPrivacidad};
 let dibujo = 0;
-async function render(suave) {
+// Lo que la persona lleva escrito y todavía no guarda: campos con un valor distinto del que traían al dibujarse
+const claveCampo = e => e.id || (e.name ? e.name + '=' + e.value : '');
+function camposEditados(main) {
+  const inicial = e => e.tagName === 'SELECT' ? ([...e.options].find(o => o.defaultSelected) || e.options[0] || {}).value : e.defaultValue;
+  const editado = e => e.type === 'checkbox' ? e.checked !== e.defaultChecked : e.value !== inicial(e);
+  return new Map([...main.querySelectorAll('input,textarea,select')].filter(e => claveCampo(e) && editado(e))
+    .map(e => [claveCampo(e), e.type === 'checkbox' ? e.checked : e.value]));
+}
+function reponerCampos(main, editados) {
+  main.querySelectorAll('input,textarea,select').forEach(e => {
+    const k = claveCampo(e);
+    if (!k || !editados.has(k)) return;
+    if (e.type === 'checkbox') { e.checked = editados.get(k); if (e.name) e.parentElement.classList.toggle('sel', e.checked); }
+    else e.value = editados.get(k);
+    if (e.id === 'rect-campo') mostrarRectificacion(e.value);
+  });
+}
+// suave: mantiene la posición, el foco y las secciones abiertas. conservar: además, lo escrito sin guardar.
+async function render(suave, conservar) {
   const version = ++dibujo;
   const main = document.getElementById('main');
   pintarNav();
@@ -494,7 +618,9 @@ async function render(suave) {
   let html;
   try { html = await VISTAS[v](); } catch (e) { html = '<div class="card">' + esc(e.message) + '</div>'; }
   if (v !== S.view || version !== dibujo || !S.yo) return;
+  const editados = conservar ? camposEditados(main) : null;
   main.innerHTML = html;
+  if (editados) reponerCampos(main, editados);
   pintarCuenta();
   if (suave) { main.scrollTop = top; main.querySelectorAll('details').forEach((d, i) => { d.open = !!detalles[i]; }); }
   if (foco) { const el = document.getElementById(foco); if (el) el.focus({preventScroll: true}); }
