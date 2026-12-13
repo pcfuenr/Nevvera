@@ -421,7 +421,7 @@ const DERECHO_AYUDA = {acceso: 'Saber qué datos tratan, para qué, de dónde sa
   oposicion: 'Dejar de recibir ciertos avisos'};
 const TONO_SOLICITUD = {recibida: 'gray', en_revision: 'teal', antecedentes: 'warn', atendida: 'ok', rechazada: 'bad'};
 const ALCANCES = [
-  ['telefono', 'Borrar mi teléfono personal', 'Dejará de recibir avisos por WhatsApp y SMS en todos sus locales.'],
+  ['telefono', 'Borrar mi teléfono personal', 'Dejará de recibir avisos por WhatsApp y SMS en todos sus locales, y se retiran esos consentimientos.'],
   ['correo', 'Borrar mi correo', 'Dejará de recibir avisos por correo, también el resultado de sus solicitudes.'],
   ['acceso_local', 'Terminar mi acceso a este local', 'No podrá entrar a este local ni recibirá sus avisos. Si no le queda acceso a ningún local, a los 30 días su nombre se reemplaza por un número y se borran su correo y su teléfono.']];
 const TRATAMIENTOS = [

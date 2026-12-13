@@ -870,6 +870,19 @@ def cambiar_consentimiento(db, usuario, otorgado, ahora, canal="whatsapp"):
               actor_usuario(usuario), ahora, usuario.local_id)
 
 
+def retirar_consentimientos(db, persona, actor, ahora, local_id, motivo, canales=("whatsapp", "sms")):
+    """Retira los consentimientos activos de esos canales, con su historial. Devuelve los canales retirados. Se usa al
+    acoger una oposición y al borrar el teléfono: el consentimiento no puede pasar a un número que se cargue después."""
+    retirados = []
+    for canal, atributo, nombre in (("whatsapp", "consent_wa", "WhatsApp"), ("sms", "consent_sms", "SMS")):
+        if canal in canales and getattr(persona, atributo):
+            setattr(persona, atributo, False)
+            db.add(Consentimiento(usuario_id=persona.id, canal=canal, otorgado=False, ts=ahora))
+            registrar(db, "Consentimiento", f"Consentimiento de {nombre} retirado {motivo}", actor, ahora, local_id)
+            retirados.append(nombre)
+    return retirados
+
+
 def revocar_membresia(db, membresia, actor, ahora):
     """Quita el acceso al local sin borrar a la persona: la membresía queda inactiva y se cierran sus sesiones ahí."""
     membresia.activa, membresia.hasta = False, ahora

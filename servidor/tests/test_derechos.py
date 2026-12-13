@@ -346,3 +346,29 @@ def test_tras_una_oposicion_el_titular_puede_volver_a_recibir_avisos_por_correo(
     assert "javiera@ejemplo.cl" in {m["destino"] for m in env.outbox() if "ALERTA" in m["texto"]}
     assert sum("Avisos por correo reactivados" in t for t in textos_bitacora(env)) == 1
     assert bitacora_integra(env)
+
+
+def test_al_borrar_el_telefono_se_retiran_los_consentimientos_y_un_numero_nuevo_no_recibe_avisos(env):
+    h, dueno = env.usuario(), env.usuario("dueno")
+    membresia = next(m["id"] for m in env.c.get("/api/miembros", headers=dueno).json() if m["nombre"] == "Javiera Soto")
+
+    def por_solicitud():
+        sid = pedir(env, {"tipo": "supresion", "alcances": ["telefono"]}).json()["id"]
+        r = env.c.post(f"/api/derechos/{sid}/resolver", headers=dueno, json={}).json()
+        assert "avisos por WhatsApp desactivados" in r["resolucion"]
+
+    vias = (por_solicitud, lambda: env.c.post("/api/perfil/telefono", headers=h, json={"telefono": ""}),
+            lambda: env.c.post(f"/api/miembros/{membresia}/telefono", headers=dueno, json={"telefono": ""}))
+    for borrar in vias:
+        borrar()
+        env.c.post(f"/api/miembros/{membresia}/telefono", headers=dueno, json={"telefono": "+56987654321"})
+        assert env.c.get("/api/yo", headers=h).json()["whatsapp"] is False
+        with env.db() as db:
+            ultimo = db.scalars(select(Consentimiento).where(Consentimiento.usuario_id == 2)
+                                .order_by(Consentimiento.id.desc())).first()
+            assert (ultimo.canal, ultimo.otorgado) == ("whatsapp", False)
+        env.c.post("/api/consentimiento", headers=h, json={"whatsapp": True})       # para la vía siguiente
+    env.c.post("/api/consentimiento", headers=h, json={"whatsapp": False})
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
+    assert "+56987654321" not in {m["destino"] for m in env.outbox()}
+    assert bitacora_integra(env)

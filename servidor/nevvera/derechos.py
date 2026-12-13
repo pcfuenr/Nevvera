@@ -20,7 +20,7 @@ import sys
 from sqlalchemy import select
 
 from . import servicio
-from .modelos import Consentimiento, Local, Membresia, SolicitudDerecho, SolicitudEvento, Usuario
+from .modelos import Local, Membresia, SolicitudDerecho, SolicitudEvento, Usuario
 
 TIPOS = {"acceso": "acceso", "rectificacion": "rectificación", "supresion": "supresión", "oposicion": "oposición"}
 ESTADOS = {"recibida": "Recibida", "en_revision": "En revisión", "antecedentes": "Antecedentes solicitados",
@@ -402,6 +402,9 @@ def _suprimir(db, s, persona, alcances, actor, ahora):
             acciones.append(f"{AUTOGESTION[campo]} borrado")
             servicio.registrar(db, "Datos personales", f"{AUTOGESTION[campo].capitalize()} borrado para la persona "
                                f"N.º {persona.id} por la solicitud {s.id}", actor, ahora, s.local_id)
+    if "telefono" in alcances:
+        acciones += [f"avisos por {c} desactivados" for c in servicio.retirar_consentimientos(
+            db, persona, actor, ahora, s.local_id, "al borrar el teléfono")]
     if "acceso_local" in alcances:
         m = servicio.membresia_en(db, persona.id, s.local_id, solo_activa=False) if s.local_id else None
         if not m:
@@ -417,14 +420,8 @@ def _suprimir(db, s, persona, alcances, actor, ahora):
 
 
 def _oponer(db, s, persona, tratamientos, actor, ahora):
-    acciones = []
-    for canal, atributo, nombre in (("whatsapp", "consent_wa", "WhatsApp"), ("sms", "consent_sms", "SMS")):
-        if canal in tratamientos and getattr(persona, atributo):
-            setattr(persona, atributo, False)
-            db.add(Consentimiento(usuario_id=persona.id, canal=canal, otorgado=False, ts=ahora))
-            servicio.registrar(db, "Consentimiento", f"Consentimiento de {nombre} retirado por solicitud de oposición",
-                               actor, ahora, s.local_id)
-            acciones.append(f"avisos por {nombre} desactivados")
+    acciones = [f"avisos por {c} desactivados" for c in servicio.retirar_consentimientos(
+        db, persona, actor, ahora, s.local_id, "por solicitud de oposición", tratamientos)]
     if "correo" in tratamientos:
         m = servicio.membresia_en(db, persona.id, s.local_id, solo_activa=False) if s.local_id else None
         if not m:

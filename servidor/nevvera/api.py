@@ -949,18 +949,25 @@ def crear_app(cfg=None, reloj=time.time):
             servicio.registrar(db, "Datos personales",
                                f"Teléfono {accion} para la persona N.º {persona.id} por el dueño",
                                servicio.actor_usuario(dueno), ahora, dueno.local_id)
+            if not telefono:
+                servicio.retirar_consentimientos(db, persona, servicio.actor_usuario(dueno), ahora, dueno.local_id,
+                                                 "al borrar el teléfono")
             return miembro_dict(membresia, persona)
 
     @app.post("/api/perfil/telefono")
     def actualizar_mi_telefono(datos: TelefonoIn, request: Request):
         telefono = normalizar_telefono(datos.telefono)
+        ahora = int(app.state.reloj())
         with escribir() as db:
             u = usuario_de(db, request)
             u.telefono = telefono
             accion = "actualizado" if telefono else "retirado"
             servicio.registrar(db, "Datos personales",
                                f"Teléfono personal {accion} para la persona N.º {u.id}",
-                               servicio.actor_usuario(u), int(app.state.reloj()), u.local_id)
+                               servicio.actor_usuario(u), ahora, u.local_id)
+            if not telefono:
+                servicio.retirar_consentimientos(db, u, servicio.actor_usuario(u), ahora, u.local_id,
+                                                 "al borrar el teléfono")
         return {"telefono": telefono}
 
     @app.post("/api/perfil/correo")
