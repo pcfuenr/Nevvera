@@ -7,6 +7,7 @@ requiere credenciales, y WhatsApp Business pide verificar la empresa y aprobar u
 import json
 import os
 import smtplib
+import ssl
 import threading
 import urllib.error
 import urllib.request
@@ -66,6 +67,17 @@ class CanalArchivo:
                 os.remove(ruta)
 
 
+def _activado(variable):
+    """Lee una variable de sí o no, activada si está vacía. Un valor que no se entiende detiene el arranque, para que
+    no desactive nada en silencio."""
+    valor = (os.getenv(variable) or "1").strip().lower()
+    if valor in ("1", "true", "si", "sí", "yes", "on"):
+        return True
+    if valor in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{variable} debe ser 1 o 0")
+
+
 class CanalSMTP:
     nombre = "correo"
 
@@ -77,7 +89,7 @@ class CanalSMTP:
         self.usuario = os.getenv("SMTP_USER") or None
         self.clave = os.getenv("SMTP_PASS") or None
         self.remitente = os.getenv("SMTP_FROM") or self.usuario or "nevvera@localhost"
-        self.tls = (os.getenv("SMTP_TLS") or "1") == "1"     # 0 solo para probar con un servidor local sin TLS
+        self.tls = _activado("SMTP_TLS")     # 0 solo para probar con un servidor local sin TLS
 
     def enviar(self, destino, texto, ts):
         msg = EmailMessage()
@@ -87,7 +99,8 @@ class CanalSMTP:
         msg.set_content(texto)
         with smtplib.SMTP(self.host, self.puerto, timeout=15) as s:
             if self.tls:
-                s.starttls()
+                # Sin contexto, smtplib no revisa el certificado: la clave podría ir a un servidor suplantado
+                s.starttls(context=ssl.create_default_context())
             if self.usuario:
                 s.login(self.usuario, self.clave)
             s.send_message(msg)

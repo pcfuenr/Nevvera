@@ -4,13 +4,19 @@ No prueban los servicios reales: eso requiere credenciales y, en WhatsApp, una p
 import email
 import json
 import socket
+import ssl
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from email import policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from aiosmtpd.controller import Controller
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from sqlalchemy import select
 
 from nevvera.canales import CanalSMTP, CanalSMS, CanalWhatsApp, crear_canales
@@ -267,6 +273,53 @@ def test_smtp_tls_vacio_queda_activado(monkeypatch):
     assert CanalSMTP().tls is True
     monkeypatch.setenv("SMTP_TLS", "0")
     assert CanalSMTP().tls is False
+
+
+def test_smtp_tls_acepta_true_y_rechaza_lo_que_no_entiende(monkeypatch):
+    """Antes cualquier texto distinto de 1, también true, apagaba el cifrado sin avisar."""
+    monkeypatch.setenv("SMTP_HOST", "smtp.ejemplo.cl")
+    for valor, esperado in (("true", True), ("SI", True), ("false", False)):
+        monkeypatch.setenv("SMTP_TLS", valor)
+        assert CanalSMTP().tls is esperado
+    monkeypatch.setenv("SMTP_TLS", "starttls")
+    with pytest.raises(ValueError, match="SMTP_TLS"):
+        CanalSMTP()
+
+
+def certificado_de(nombre, tmp_path):
+    clave = ec.generate_private_key(ec.SECP256R1())
+    sujeto = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, nombre)])
+    hoy = datetime.now(timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(sujeto).issuer_name(sujeto).public_key(clave.public_key())
+            .serial_number(1).not_valid_before(hoy - timedelta(days=1)).not_valid_after(hoy + timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(nombre)]), critical=False)
+            .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+            .sign(clave, hashes.SHA256()))
+    ruta = tmp_path / "cert.pem"
+    ruta.write_bytes(cert.public_bytes(serialization.Encoding.PEM) + clave.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+    return str(ruta)
+
+
+def test_correo_no_se_envia_si_el_certificado_del_servidor_no_es_de_confianza(tmp_path, monkeypatch):
+    ruta = certificado_de("localhost", tmp_path)
+    contexto = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    contexto.load_cert_chain(ruta)
+    rec, puerto = Recolector(), puerto_libre()
+    ctl = Controller(rec, hostname="127.0.0.1", port=puerto, tls_context=contexto)
+    ctl.start()
+    try:
+        monkeypatch.setenv("SMTP_HOST", "localhost")
+        monkeypatch.setenv("SMTP_PORT", str(puerto))
+        monkeypatch.setenv("SMTP_TLS", "1")
+        with pytest.raises(ssl.SSLCertVerificationError):
+            CanalSMTP().enviar("destino@ejemplo.cl", "ALERTA. Prueba.", T0)
+        assert rec.sobres == []
+        monkeypatch.setenv("SSL_CERT_FILE", ruta)              # con una autoridad conocida sí sale
+        CanalSMTP().enviar("destino@ejemplo.cl", "ALERTA. Prueba.", T0)
+        assert len(rec.sobres) == 1
+    finally:
+        ctl.stop()
 
 
 # Rotación del archivo de avisos del modo simulado (brecha B8)
