@@ -320,3 +320,12 @@ def test_al_seudonimizar_se_borran_los_textos_del_titular_y_se_conserva_la_respu
         assert [e.estado for e in eventos] == ["recibida", "antecedentes", "en_revision", "atendida"]
         assert eventos[1].texto == "¿Tiene su carnet?" and eventos[2].texto is None
     assert bitacora_integra(env)
+
+
+def test_si_el_encargado_de_turno_queda_sin_canales_el_aviso_inicial_va_al_dueno(env):
+    h = env.usuario()
+    env.c.post("/api/perfil/correo", headers=h, json={"correo": ""})
+    env.c.post("/api/consentimiento", headers=h, json={"whatsapp": False})
+    env.enviar(3, T0 - 1800, T0 - 1, lambda ts: 8.0)
+    avisos = [m for m in env.outbox() if "ALERTA" in m["texto"]]
+    assert {m["destino"] for m in avisos} == {"usuario1@ejemplo.cl", "+56900000001"}       # sin esperar 10 min

@@ -193,17 +193,10 @@ def _destinatarios(db, cfg, equipo, ts, escalamiento):
     return elegidos
 
 
-def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
-    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
-    prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
-    texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
-    if tipo == "persistencia":
-        texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
+def _envios(canales, personas):
+    """Por qué canales se puede avisar a cada persona: (usuario, canal, destino)."""
     envios = []
-    destinatarios = _destinatarios(db, cfg, equipo, alerta.creada if tipo == "escalamiento" else ahora, tipo == "escalamiento")
-    if tipo == "persistencia":
-        destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
-    for u in destinatarios:
+    for u in personas:
         if "correo" in canales and u.correo and u.membresia.avisos_correo:    # falso si acogieron su oposición
             envios.append((u.id, "correo", u.correo))
         if u.telefono:
@@ -211,6 +204,22 @@ def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
                 envios.append((u.id, "whatsapp", u.telefono))
             if u.consent_sms and "sms" in canales:
                 envios.append((u.id, "sms", u.telefono))
+    return envios
+
+
+def preparar_aviso(db, cfg, canales, alerta, equipo, tipo, ahora):
+    """Calcula el texto y los destinatarios dentro de la transacción, sin hacer llamadas de red."""
+    prefijo = f"ESCALADA, sin confirmar a los {cfg.escalamiento_min}min. " if tipo == "escalamiento" else ""
+    texto = f"{prefijo}{TITULO[alerta.tipo]}. {alerta.mensaje} Confirme en el panel."
+    if tipo == "persistencia":
+        texto = f"PROBLEMA PERSISTENTE. {equipo.nombre} sigue sobre el límite después de la acción registrada. Revise el equipo y el panel."
+    destinatarios = _destinatarios(db, cfg, equipo, alerta.creada if tipo == "escalamiento" else ahora, tipo == "escalamiento")
+    if tipo == "persistencia":
+        destinatarios = list({u.id: u for u in destinatarios + _destinatarios(db, cfg, equipo, ahora, True)}.values())
+    envios = _envios(canales, destinatarios)
+    if tipo == "inicial" and not envios:
+        # El encargado de turno no tiene ningún canal activo: se avisa al dueño ya, sin esperar el escalamiento
+        envios = _envios(canales, [u for u in personas_del_local(db, equipo.local_id) if u.rol == "dueno"])
     return {"alerta_id": alerta.id, "local_id": equipo.local_id, "tipo": tipo, "ahora": ahora,
             "texto": texto, "envios": envios}
 

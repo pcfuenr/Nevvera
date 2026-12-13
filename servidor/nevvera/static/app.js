@@ -552,6 +552,7 @@ async function responderAntecedentes(id) {
   } catch (e) { toast(e.message); }
 }
 async function guardarMiCorreo() {
+  if (!valor('mi-correo') && S.yo.correo && !confirm('Si borra su correo dejará de recibir ahí los avisos de temperatura y las respuestas a sus solicitudes. ¿Borrarlo?')) return;
   try {
     const r = await api('/perfil/correo', {method:'POST', body:JSON.stringify({correo: valor('mi-correo')})});
     S.yo.correo = r.correo;
