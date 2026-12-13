@@ -175,6 +175,11 @@ def responsable_para(acceso):
     return PLATAFORMA if acceso.rol == "dueno" else "local"
 
 
+def unico_dueno(db, usuario_id, local_id):
+    """Cierto si el local quedaría sin dueño al quitar a esta persona."""
+    return not any(a.rol == "dueno" and a.id != usuario_id for a in servicio.personas_del_local(db, local_id))
+
+
 def responsable_texto(db, s):
     if s.responsable == PLATAFORMA:
         return "Nevvera (operador de la plataforma)"
@@ -184,7 +189,7 @@ def responsable_texto(db, s):
 
 # Formulario del titular
 
-def armar_detalle(acceso, tipo, datos):
+def armar_detalle(db, acceso, tipo, datos):
     """Valida lo que pide el titular según el derecho y devuelve el detalle que se guarda con la solicitud."""
     comentario = _texto(datos.get("comentario"), 500, "el comentario")
     if tipo == "acceso":
@@ -206,9 +211,9 @@ def armar_detalle(acceso, tipo, datos):
         raise ErrorDerecho(422, "Indique qué dato quiere corregir")
     if tipo == "supresion":
         alcances = _lista(datos.get("alcances"), ALCANCES_SUPRESION, "qué datos quiere suprimir")
-        if "acceso_local" in alcances and acceso.rol == "dueno":
-            raise ErrorDerecho(422, "Un dueño no puede terminar su propio acceso: el local quedaría sin dueño. Para "
-                                    "cerrar el local, contacte a Nevvera")
+        if "acceso_local" in alcances and acceso.rol == "dueno" and unico_dueno(db, acceso.id, acceso.local_id):
+            raise ErrorDerecho(422, "El único dueño no puede terminar su propio acceso: el local quedaría sin dueño. "
+                                    "Para cerrar el local, contacte a Nevvera")
         if "telefono" in alcances and not acceso.telefono:
             raise ErrorDerecho(422, "No hay un teléfono registrado para borrar")
         if "correo" in alcances and not acceso.correo:
@@ -234,7 +239,7 @@ def crear(db, cfg, acceso, tipo, datos, ahora):
     recibidas y se avisa a quien debe atenderlas."""
     if tipo not in TIPOS:
         raise ErrorDerecho(422, "Tipo de solicitud no válido")
-    detalle = armar_detalle(acceso, tipo, datos)
+    detalle = armar_detalle(db, acceso, tipo, datos)
     if tipo != "acceso":
         abierta = db.scalars(select(SolicitudDerecho).where(
             SolicitudDerecho.usuario_id == acceso.id, SolicitudDerecho.local_id == acceso.local_id,
@@ -422,8 +427,8 @@ def _suprimir(db, s, persona, alcances, actor, ahora):
         m = servicio.membresia_en(db, persona.id, s.local_id, solo_activa=False) if s.local_id else None
         if not m:
             raise ErrorDerecho(409, "La persona no tiene una membresía en este local")
-        if m.rol == "dueno":
-            raise ErrorDerecho(409, "No se puede terminar el acceso de un dueño: el local quedaría sin dueño")
+        if m.rol == "dueno" and unico_dueno(db, persona.id, s.local_id):
+            raise ErrorDerecho(409, "No se puede terminar el acceso del único dueño: el local quedaría sin dueño")
         if m.activa:
             servicio.revocar_membresia(db, m, actor, ahora)
         acciones.append("acceso al local terminado")

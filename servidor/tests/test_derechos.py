@@ -428,3 +428,26 @@ def test_la_consola_no_repite_avisos_que_el_servidor_esta_enviando(env, monkeypa
         db.commit()
     assert enviados and derechos.main(["listar"]) == 0 and recuperar.principal(["listar"]) == 0
     assert len(env.outbox()) == enviados
+
+
+def test_un_dueno_puede_dejar_el_local_si_queda_otro(env, capsys):
+    assert env.c.get("/api/yo", headers=env.usuario("dueno")).json()["unico_dueno"] is True
+    with env.db() as db:
+        socia = Usuario(nombre="Socia", key_hash=servicio.sha("socia-clave"))
+        db.add(socia)
+        db.flush()
+        db.add(Membresia(usuario_id=socia.id, local_id=1, rol="dueno", activa=True, desde=env.t))
+        db.commit()
+    salir = {"tipo": "supresion", "alcances": ["acceso_local"]}
+    assert env.c.get("/api/yo", headers=env.usuario("dueno")).json()["unico_dueno"] is False
+    uno = pedir(env, salir, "dueno").json()["id"]
+    dos = env.c.post("/api/derechos", json=salir, headers={"x-api-key": "socia-clave"}).json()["id"]
+    assert derechos.main(["resolver", str(uno)], app=env.app) == 0
+    assert derechos.main(["resolver", str(dos)], app=env.app) == 1              # ahora es la única que queda
+    assert "sin dueño" in capsys.readouterr().err
+    with env.db() as db:
+        assert servicio.membresia_en(db, 1, 1) is None and servicio.membresia_en(db, socia_id(db), 1) is not None
+
+
+def socia_id(db):
+    return db.scalars(select(Usuario.id).where(Usuario.nombre == "Socia")).one()

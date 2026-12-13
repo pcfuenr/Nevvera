@@ -494,7 +494,7 @@ function misDatosHtml(y) {
 }
 
 function formularioDerecho(t, y, aqui) {
-  const dueno = y.rol === 'dueno', enviar = etiqueta => '<button class="btn" style="margin-top:14px" onclick="enviarDerecho(\'' + t + '\')">' + etiqueta + '</button>';
+  const enviar = etiqueta => '<button class="btn" style="margin-top:14px" onclick="enviarDerecho(\'' + t + '\')">' + etiqueta + '</button>';
   if (t === 'acceso') return '<p class="mut">Arriba puede ver sus datos cuando quiera, sin dejar registro. La solicitud formal de acceso sí queda registrada y le entrega al instante un informe con cada dato que se trata, para qué, con qué base, de dónde sale, a quién se comunica y cuánto se guarda.</p>' + enviar('Solicitar acceso');
   if (t === 'rectificacion') return '<label class="mut field-lbl" for="rect-campo">¿Qué dato está mal?</label><select class="campo" id="rect-campo" onchange="mostrarRectificacion(this.value)"><option value="">Elija el dato</option><option value="nombre">Mi nombre</option><option value="correo">Mi correo</option><option value="telefono">Mi teléfono</option><option value="otro">Otro dato (por ejemplo, mi rol o mi horario)</option></select>' +
     '<div data-rect="auto" hidden><p class="mut">El correo y el teléfono los corrige usted mismo, al instante, en Mis datos. No necesita una solicitud.</p><button class="btn sm sec" onclick="document.getElementById(\'mi-correo\').focus()">Ir a Mis datos</button></div>' +
@@ -502,8 +502,8 @@ function formularioDerecho(t, y, aqui) {
     '<div data-rect="otro" hidden>' + areaTexto('rect-descripcion', 'Qué dato está mal y cuál es el valor correcto', 500) + '</div>' +
     '<div data-rect="enviar" hidden>' + areaTexto('derecho-comentario', 'Información adicional (opcional)', 500) + enviar('Enviar solicitud de rectificación') + '</div>';
   if (t === 'supresion') return '<p class="mut">Elija qué quiere suprimir. Cada opción dice qué pasará.</p>' +
-    ALCANCES.filter(a => !(dueno && a[0] === 'acceso_local')).filter(a => a[0] !== 'telefono' || y.telefono).filter(a => a[0] !== 'correo' || y.correo).map(a => casilla('supr', a[0], a[1], a[2])).join('') +
-    (dueno ? '<p class="mut">Como dueño no puede terminar su propio acceso: el local quedaría sin dueño. Para cerrar el local, contacte a Nevvera.</p>' : '') +
+    ALCANCES.filter(a => !(y.unico_dueno && a[0] === 'acceso_local')).filter(a => a[0] !== 'telefono' || y.telefono).filter(a => a[0] !== 'correo' || y.correo).map(a => casilla('supr', a[0], a[1], a[2])).join('') +
+    (y.unico_dueno ? '<p class="mut">Como único dueño no puede terminar su propio acceso: el local quedaría sin dueño. Para cerrar el local, contacte a Nevvera.</p>' : '') +
     blk('Lo que se conserva', 'Las alertas que atendió, la bitácora y el historial de consentimientos y de solicitudes se conservan, porque acreditan el control de la cadena de frío y la respuesta a sus solicitudes. Ahí se le cita por número, no por nombre.') +
     areaTexto('derecho-comentario', 'Información adicional (opcional)', 500) + enviar('Enviar solicitud de supresión');
   if (t === 'oposicion') {

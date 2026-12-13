@@ -485,6 +485,7 @@ def crear_app(cfg=None, reloj=time.time, reenviar_avisos=True):
             return {"rol": u.rol, "rol_texto": servicio.ROLES_TXT[u.rol], "nombre": u.nombre,
                     "dos_pasos": bool(u.totp_secret), "requiere_dos_pasos": u.rol == 'dueno' and not cfg.dev and not u.totp_secret,
                     "whatsapp": u.consent_wa, "sms": u.consent_sms, "telefono": u.telefono, "correo": u.correo,
+                    "unico_dueno": u.rol == 'dueno' and derechos.unico_dueno(db, u.id, u.local_id),
                     "privacidad_requerida": u.privacidad_version != PRIVACIDAD_VERSION or u.privacidad_aceptada_ts is None,
                     "privacidad_aceptada_ts": u.privacidad_aceptada_ts,
                     "privacidad_version": u.privacidad_version,
